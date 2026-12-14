@@ -1,6 +1,6 @@
 {
   "crons": [
     { "path": "/api/cron/document-expiry", "schedule": "30 20 * * *" },
-    { "path": "/api/cron/booking-expiry", "schedule": "*/15 * * * *" }
+    { "path": "/api/cron/booking-expiry", "schedule": "0 21 * * *" }
   ]
 }

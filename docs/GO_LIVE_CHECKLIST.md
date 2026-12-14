@@ -146,13 +146,13 @@ Do not run the demo seed on production. Create pricing and commission rows from 
 {
   "crons": [
     { "path": "/api/cron/document-expiry", "schedule": "30 20 * * *" },
-    { "path": "/api/cron/booking-expiry", "schedule": "*/15 * * * *" }
+    { "path": "/api/cron/booking-expiry", "schedule": "0 21 * * *" }
   ]
 }
 ```
 
 - `document-expiry`: daily at 20:30 UTC (02:00 IST), expires driver documents.
-- `booking-expiry`: every 15 minutes, auto-expires unanswered paid requests (2 hours without a driver answer, or 1 hour before the start time, whichever is earlier) with a full refund, and expires unpaid prepaid requests.
+- `booking-expiry`: currently ONCE A DAY (`0 21 * * *`, 02:30 IST) so the project deploys on Vercel Hobby. **Before a real launch on Vercel Pro, change the schedule back to `*/15 * * * *`.** It auto-expires unanswered paid requests (2 hours without a driver answer, or 1 hour before the start time, whichever is earlier) with a full refund, and expires unpaid prepaid requests.
 - Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically when `CRON_SECRET` is set in the project.
 - **Vercel Hobby only allows cron jobs that run once per day**; a `*/15` schedule makes the deployment fail validation on Hobby. Options: (a) Vercel Pro, or (b) remove the `booking-expiry` entry from `vercel.json` and call it from an external scheduler such as cron-job.org every 15 minutes:
   - URL: `https://<domain>/api/cron/booking-expiry`, method GET (POST also works)
