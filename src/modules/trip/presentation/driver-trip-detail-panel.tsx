@@ -33,7 +33,6 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
   const [otpInput, setOtpInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showEndOtp, setShowEndOtp] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
 
   // Live elapsed time from the real start timestamp (computed after mount: no hydration mismatch)
@@ -65,7 +64,6 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
       }
       setTrip(data.trip);
       setOtpInput('');
-      if (data.trip.status === 'TRIP_COMPLETED') setShowEndOtp(false);
     } catch {
       setErrorMsg(t('errorGeneric'));
     } finally {
@@ -73,19 +71,18 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
     }
   }
 
-  function handleOtpSubmit(e: FormEvent, kind: 'start-otp' | 'end-otp') {
+  function handleStartPinSubmit(e: FormEvent) {
     e.preventDefault();
-    void postTransition(`/api/trips/${trip.id}/${kind}/verify`, { code: otpInput });
+    void postTransition(`/api/trips/${trip.id}/start-otp/verify`, { code: otpInput });
+  }
+
+  /** Completing a trip needs no code: the driver just ends it. */
+  function handleComplete() {
+    void postTransition(`/api/driver/trips/${trip.id}/complete`);
   }
 
   const stage: 1 | 2 | 3 =
-    trip.status === 'TRIP_COMPLETED'
-      ? 3
-      : trip.status === 'TRIP_IN_PROGRESS'
-        ? showEndOtp
-          ? 3
-          : 2
-        : 1;
+    trip.status === 'TRIP_COMPLETED' ? 3 : trip.status === 'TRIP_IN_PROGRESS' ? 2 : 1;
   const stageLabels = [tDash('stage1'), tDash('stage2'), tDash('stage3')];
 
   const packageName: Record<string, string> = {
@@ -210,7 +207,7 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
       ) : null}
 
       {trip.status === 'DRIVER_ARRIVED' ? (
-        <form onSubmit={(e) => handleOtpSubmit(e, 'start-otp')} className={navyCard}>
+        <form onSubmit={(e) => handleStartPinSubmit(e)} className={navyCard}>
           <div>
             <h2 className="font-heading text-lg font-bold">{t('startOtpTitle')}</h2>
             <p className="text-sm text-primary-foreground/80">{t('startOtpDriverHint')}</p>
@@ -233,7 +230,7 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
         </form>
       ) : null}
 
-      {trip.status === 'TRIP_IN_PROGRESS' && !showEndOtp ? (
+      {trip.status === 'TRIP_IN_PROGRESS' ? (
         <section className="rounded-2xl border-2 border-success bg-surface-white p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded-full bg-[#bfffd9] px-2.5 py-1 text-xs font-medium text-[#003822]">
@@ -249,46 +246,15 @@ export function DriverTripDetailPanel({ initialTrip }: { initialTrip: TripDto })
           <p className="text-sm text-muted-foreground">{tDash('driveSafely')}</p>
           <button
             type="button"
-            onClick={() => setShowEndOtp(true)}
-            className="w-full min-h-12 rounded-lg bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            onClick={handleComplete}
+            disabled={busy}
+            data-testid="complete-trip-btn"
+            className="w-full min-h-12 rounded-lg bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             {tDash('completeTrip')}
           </button>
         </section>
-      ) : null}
-
-      {trip.status === 'TRIP_IN_PROGRESS' && showEndOtp ? (
-        <form onSubmit={(e) => handleOtpSubmit(e, 'end-otp')} className={navyCard}>
-          <div>
-            <h2 className="font-heading text-lg font-bold">{t('endOtpTitle')}</h2>
-            <p className="text-sm text-primary-foreground/80">{t('endOtpDriverHint')}</p>
-          </div>
-          <OtpBoxInput
-            value={otpInput}
-            onChange={setOtpInput}
-            label={t('otpPlaceholder')}
-            testId="driver-end-otp-input"
-          />
-          <button
-            type="submit"
-            disabled={busy || otpInput.length !== 4}
-            data-testid="verify-end-otp-btn"
-            className={goldButton}
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            <span>{t('verifyEndOtp')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowEndOtp(false);
-              setOtpInput('');
-            }}
-            className="text-sm text-primary-foreground/80 underline"
-          >
-            {tDash('backToTrip')}
-          </button>
-        </form>
       ) : null}
 
       {trip.status === 'TRIP_COMPLETED' ? (
