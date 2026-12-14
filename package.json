@@ -5,7 +5,7 @@
   "description": "DriverSetu \u2014 India-first professional driver-booking marketplace (Phase 1 Foundation)",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
     "format": "prettier --write .",
