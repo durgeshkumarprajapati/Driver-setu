@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DriverSetu">
+  <rect width="512" height="512" rx="96" fill="#102746" />
+  <circle cx="256" cy="256" r="154" fill="none" stroke="#D9B978" stroke-width="28" />
+  <circle cx="256" cy="256" r="42" fill="#D9B978" />
+  <path d="M116 232h98M298 232h98M256 298v104" stroke="#D9B978" stroke-width="26" stroke-linecap="round" />
+</svg>

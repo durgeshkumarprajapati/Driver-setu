@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "PaymentAuditEventType" ADD VALUE 'PAYMENT_METHOD_CHANGED';
+ALTER TYPE "PaymentAuditEventType" ADD VALUE 'CASH_CONFIRMED';

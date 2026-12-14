@@ -1,0 +1,1424 @@
+// DriverSetu — Phase 1 + Phase 2 Schema
+// Phase 1: Foundational SystemSetting & AppEnvironment
+// Phase 2: Identity, Roles, Portal Profiles, Sessions, OTP, Reset/Verification Tokens, Auth Audit Logs
+// Booking, payment, vehicle, and KYC domain models belong to Phase 3+.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AppEnvironment {
+  DEMO
+  PRODUCTION
+}
+
+enum AccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum UserRole {
+  CUSTOMER
+  DRIVER
+  ADMIN
+}
+
+enum DriverOnboardingStatus {
+  REGISTERED
+  KYC_PENDING
+  APPROVED
+  SUSPENDED
+}
+
+enum OtpPurpose {
+  LOGIN
+  VERIFY_MOBILE
+}
+
+enum AuthAuditEventType {
+  USER_REGISTERED
+  LOGIN_SUCCEEDED
+  LOGIN_FAILED
+  LOGOUT
+  SESSION_REVOKED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  EMAIL_VERIFIED
+  MOBILE_VERIFIED
+  OTP_REQUESTED
+  OTP_VERIFICATION_FAILED
+  ADMIN_ACCOUNT_CREATED
+  ROLE_ASSIGNED
+  ROLE_REVOKED
+  OAUTH_ACCOUNT_LINKED
+  OAUTH_ACCOUNT_UNLINKED
+  OAUTH_LOGIN_FAILED
+}
+
+enum OAuthProvider {
+  GOOGLE
+}
+
+enum OAuthFlowPurpose {
+  SIGN_IN
+  LINK
+}
+
+enum VehicleTransmission {
+  MANUAL
+  AUTOMATIC
+}
+
+enum VehicleCategory {
+  HATCHBACK
+  SEDAN
+  SUV
+  LUXURY
+}
+
+enum VehicleFuelType {
+  PETROL
+  DIESEL
+  CNG
+  ELECTRIC
+  HYBRID
+}
+
+enum KycDocumentType {
+  DRIVING_LICENSE
+  IDENTITY_PROOF
+  ADDRESS_PROOF
+  POLICE_CLEARANCE
+}
+
+enum KycDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+  BLOCKED
+}
+
+enum SavedLocationLabel {
+  HOME
+  WORK
+  OTHER
+}
+
+enum CommunicationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum TimeDisplayFormat {
+  HOUR_12
+  HOUR_24
+}
+
+enum AvailabilityStatus {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+enum BookingType {
+  HOURLY
+  HALF_DAY
+  FULL_DAY
+  OUTSTATION
+}
+
+enum BookingStatus {
+  REQUESTED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum TripStatus {
+  ACCEPTED_PENDING_START
+  DRIVER_EN_ROUTE
+  DRIVER_ARRIVED
+  TRIP_IN_PROGRESS
+  TRIP_COMPLETED
+}
+
+enum TripOtpPurpose {
+  START_TRIP
+  END_TRIP
+}
+
+enum TripEventType {
+  TRIP_CREATED
+  DRIVER_EN_ROUTE
+  DRIVER_ARRIVED
+  START_OTP_REQUESTED
+  START_OTP_VERIFICATION_FAILED
+  TRIP_STARTED
+  END_OTP_REQUESTED
+  END_OTP_VERIFICATION_FAILED
+  TRIP_COMPLETED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUND_PENDING
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum PaymentAuditEventType {
+  PAYMENT_CREATED
+  PAYMENT_VERIFIED
+  PAYMENT_CAPTURED
+  PAYMENT_FAILED
+  WEBHOOK_PROCESSED
+  WEBHOOK_REJECTED
+  REFUND_INITIATED
+  REFUND_COMPLETED
+  REFUND_FAILED
+  PAYMENT_METHOD_CHANGED
+  CASH_CONFIRMED
+}
+
+/// Foundational platform configuration & demo-mode flags.
+model SystemSetting {
+  id          String         @id @default(cuid())
+  key         String         @unique
+  valueJson   Json
+  description String?
+  isDemoData  Boolean        @default(false)
+  environment AppEnvironment @default(DEMO)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([environment, isDemoData])
+}
+
+/// Core User Identity (separate from portal-specific profiles).
+model User {
+  termsAcceptedAt  DateTime?
+  termsVersion     String?
+  id               String        @id @default(cuid())
+  fullName         String
+  email            String?
+  normalizedEmail  String?       @unique
+  mobileNumber     String?
+  normalizedMobile String?       @unique
+  passwordHash     String?
+  status           AccountStatus @default(PENDING_VERIFICATION)
+  preferredLocale  String        @default("en")
+  emailVerifiedAt  DateTime?
+  mobileVerifiedAt DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  roleAssignments         UserRoleAssignment[]
+  customerProfile         CustomerProfile?
+  driverProfile           DriverProfile?
+  adminProfile            AdminProfile?
+  sessions                Session[]
+  otpChallenges           OtpChallenge[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  actorAuditLogs          AuthAuditLog[]           @relation("AuditActor")
+  targetAuditLogs         AuthAuditLog[]           @relation("AuditTarget")
+  customerBookings        Booking[]                @relation("CustomerBookings")
+  customerPayments        Payment[]                @relation("CustomerPayments")
+  oauthAccounts           UserOAuthAccount[]
+  notifications           Notification[]
+  pushSubscriptions       PushSubscription[]
+  raisedDisputes          TripDispute[]            @relation("DisputeReporter")
+  tripReviews             TripReview[]             @relation("ReviewAuthor")
+  couponRedemptions       CouponRedemption[]
+  supportTickets          SupportTicket[]          @relation("TicketRequester")
+  supportMessages         SupportTicketMessage[]   @relation("TicketMessageAuthor")
+  notificationPreferences NotificationPreference[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model UserOAuthAccount {
+  id                    String        @id @default(cuid())
+  userId                String
+  provider              OAuthProvider
+  providerSubject       String
+  providerEmail         String
+  providerEmailVerified Boolean       @default(false)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@unique([userId, provider])
+  @@index([providerEmail])
+}
+
+model OAuthStateChallenge {
+  id                 String           @id @default(cuid())
+  stateHash          String           @unique
+  nonceHash          String
+  codeVerifier       String
+  purpose            OAuthFlowPurpose
+  userId             String?
+  browserBindingHash String
+  locale             String           @default("en")
+  portal             String           @default("CUSTOMER")
+  expiresAt          DateTime
+  consumedAt         DateTime?
+  createdAt          DateTime         @default(now())
+
+  @@index([expiresAt])
+}
+
+model UserRoleAssignment {
+  id           String   @id @default(cuid())
+  userId       String
+  role         UserRole
+  assignedById String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
+model CustomerProfile {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  defaultCity           String?
+  profilePhotoKey       String?
+  onboardingCompletedAt DateTime?
+  /// Fixed 4-digit trip PIN is derived from (server secret, user id, this version); never stored. Bumped to change the PIN.
+  tripPinVersion        Int       @default(0)
+  tripPinChangedAt      DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedLocations CustomerSavedLocation[]
+  preferences    CustomerPreference?
+  vehicles       CustomerVehicle[]
+}
+
+model CustomerSavedLocation {
+  id                String             @id @default(cuid())
+  customerProfileId String
+  label             SavedLocationLabel @default(HOME)
+  customLabel       String?
+  contactName       String?
+  contactMobile     String?
+  addressLine1      String
+  addressLine2      String?
+  landmark          String?
+  area              String?
+  city              String
+  district          String?
+  state             String
+  pinCode           String?
+  country           String             @default("IN")
+  latitude          Float?
+  longitude         Float?
+  isDefault         Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([customerProfileId, isDefault])
+  @@index([customerProfileId, createdAt])
+}
+
+model CustomerPreference {
+  id                    String               @id @default(cuid())
+  customerProfileId     String               @unique
+  preferredChannel      CommunicationChannel @default(EMAIL)
+  emailNotifications    Boolean              @default(true)
+  smsNotifications      Boolean              @default(true)
+  whatsappNotifications Boolean              @default(false)
+  bookingUpdatesEnabled Boolean              @default(true)
+  marketingConsent      Boolean              @default(false)
+  timeDisplayFormat     TimeDisplayFormat    @default(HOUR_12)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+}
+
+model DriverProfile {
+  id                      String                 @id @default(cuid())
+  userId                  String                 @unique
+  onboardingStatus        DriverOnboardingStatus @default(REGISTERED)
+  primaryCity             String?
+  displayName             String?
+  bio                     String?
+  experienceYears         Int?
+  languagesSpoken         String[]               @default([])
+  transmissionExpertise   String[]               @default([])
+  isPublicVisible         Boolean                @default(false)
+  isOperationallyEligible Boolean                @default(false)
+  isDemoData              Boolean                @default(false)
+  profilePhotoKey         String?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  user              User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceAreas      DriverServiceArea[]
+  availabilitySlots DriverAvailability[]
+  bookings          Booking[]
+  kycDocuments      DriverKycDocument[]
+  reviews           TripReview[]
+  earningLedger     DriverEarningLedgerEntry[]
+  payouts           DriverPayout[]
+  /// Count of confirmed driver no-shows (accepted booking, driver never turned up). Shown to admins.
+  noShowStrikes     Int                        @default(0)
+  payoutAccount     DriverPayoutAccount?
+  cancellationFees  BookingCancellationFee[]
+
+  @@index([onboardingStatus])
+  @@index([isOperationallyEligible, isPublicVisible, primaryCity])
+}
+
+model DriverServiceArea {
+  id              String   @id @default(cuid())
+  driverProfileId String
+  city            String
+  area            String?
+  state           String?
+  createdAt       DateTime @default(now())
+
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([driverProfileId, city, area])
+  @@index([city, area])
+}
+
+model DriverAvailability {
+  id              String             @id @default(cuid())
+  driverProfileId String
+  startAt         DateTime
+  endAt           DateTime
+  status          AvailabilityStatus @default(AVAILABLE)
+  note            String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@index([driverProfileId, startAt, endAt])
+}
+
+model Booking {
+  id                     String               @id @default(cuid())
+  bookingRef             String               @unique
+  customerUserId         String
+  driverProfileId        String
+  bookingType            BookingType
+  status                 BookingStatus        @default(REQUESTED)
+  pickupLocationId       String?
+  pickupAddressText      String
+  pickupCity             String
+  destinationText        String?
+  scheduledStartAt       DateTime
+  scheduledEndAt         DateTime
+  durationHours          Int
+  customerNotes          String?
+  // Customer's own vehicle for the trip. The snapshot columns keep the booking readable if the
+  // vehicle is later edited or deleted (vehicleId is then set to NULL).
+  vehicleId              String?
+  vehicleMakeModel       String?
+  vehicleRegistration    String?
+  vehicleTransmission    VehicleTransmission?
+  // Preference only (ONLINE | CASH). Nothing is charged at booking; payment still happens after the trip.
+  preferredPaymentMethod String?
+  // True when the customer pays the full fare online at booking (only when online payments are live).
+  // Such a booking is invisible to the driver, and cannot be accepted, until the prepayment is CAPTURED.
+  prepayRequired         Boolean              @default(false)
+  rejectionReason        String?
+  cancellationReason     String?
+  cancelledByRole        UserRole?
+  respondedAt            DateTime?
+  cancelledAt            DateTime?
+  /// Why a booking ended without a completed trip (null while active or completed).
+  endReason              BookingEndReason?
+  /// Amount retained from the prepayment as a cancellation / no-show fee (0 = none). Fully refunded otherwise.
+  cancellationFeePaise   Int                  @default(0)
+  /// Optional pickup pin (WGS84). Used for the driver ETA and the live map. Always inside the Jabalpur service area.
+  pickupLat              Float?
+  pickupLng              Float?
+  isDemoData             Boolean              @default(false)
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  customer           User                       @relation("CustomerBookings", fields: [customerUserId], references: [id], onDelete: Cascade)
+  driverProfile      DriverProfile              @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  vehicle            CustomerVehicle?           @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  prepayment         BookingPrepayment?
+  auditEvents        BookingAuditEvent[]
+  trip               Trip?
+  payment            Payment?
+  disputes           TripDispute[]
+  review             TripReview?
+  supportTickets     SupportTicket[]
+  rescheduleRequests BookingRescheduleRequest[]
+  noShowReport       BookingNoShowReport?
+  cancellationFee    BookingCancellationFee?
+  messages           BookingMessage[]
+
+  @@index([customerUserId, createdAt])
+  @@index([driverProfileId, status, scheduledStartAt])
+  @@index([vehicleId])
+}
+
+enum BookingPrepaymentStatus {
+  CREATED
+  CAPTURED
+  REFUND_PENDING
+  REFUNDED
+  EXPIRED
+}
+
+/// Full fare paid online when the booking is made. It is refunded in full if the driver declines or the
+/// customer cancels, and is converted into the trip's normal Payment (CAPTURED) when the trip completes.
+model BookingPrepayment {
+  id                  String                  @id @default(cuid())
+  bookingId           String                  @unique
+  customerUserId      String
+  amountPaise         Int
+  currency            String                  @default("INR")
+  status              BookingPrepaymentStatus @default(CREATED)
+  provider            String
+  providerOrderId     String?                 @unique
+  providerPaymentId   String?                 @unique
+  providerRefundId    String?
+  pricingSnapshotJson Json
+  capturedAt          DateTime?
+  refundedAt          DateTime?
+  refundReason        String?
+  /// Part of amountPaise kept as a cancellation / no-show fee. The refund is amountPaise - retainedFeePaise.
+  retainedFeePaise    Int                     @default(0)
+  /// Amount actually sent back to the customer (null until a refund is decided).
+  refundAmountPaise   Int?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([customerUserId, status])
+}
+
+model Trip {
+  id          String     @id @default(cuid())
+  bookingId   String     @unique
+  status      TripStatus @default(ACCEPTED_PENDING_START)
+  enRouteAt   DateTime?
+  arrivedAt   DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  booking        Booking                    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  otpChallenges  TripOtpChallenge[]
+  events         TripEvent[]
+  payment        Payment?
+  disputes       TripDispute[]
+  review         TripReview?
+  earningEntries DriverEarningLedgerEntry[]
+  liveLocation   TripLiveLocation?
+
+  @@index([status, createdAt])
+}
+
+model TripOtpChallenge {
+  id            String         @id @default(cuid())
+  tripId        String
+  purpose       TripOtpPurpose
+  codeHash      String
+  encryptedCode String
+  attempts      Int            @default(0)
+  maxAttempts   Int            @default(5)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime       @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, purpose, expiresAt])
+}
+
+model TripEvent {
+  id            String        @id @default(cuid())
+  tripId        String
+  eventType     TripEventType
+  actorUserId   String?
+  outcome       AuditOutcome
+  correlationId String
+  metadataJson  Json?
+  createdAt     DateTime      @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, createdAt])
+}
+
+model Payment {
+  id                  String        @id @default(cuid())
+  paymentRef          String        @unique
+  tripId              String        @unique
+  bookingId           String        @unique
+  customerUserId      String
+  amountPaise         Int
+  refundedPaise       Int           @default(0)
+  currency            String        @default("INR")
+  status              PaymentStatus @default(CREATED)
+  provider            String
+  providerOrderId     String?       @unique
+  providerPaymentId   String?       @unique
+  pricingSnapshotJson Json
+  isDemoData          Boolean       @default(true)
+  capturedAt          DateTime?
+  failedAt            DateTime?
+  failureReason       String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  trip             Trip                       @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  booking          Booking                    @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  customer         User                       @relation("CustomerPayments", fields: [customerUserId], references: [id], onDelete: Restrict)
+  refunds          Refund[]
+  auditEvents      PaymentAuditEvent[]
+  couponRedemption CouponRedemption?
+  earningEntries   DriverEarningLedgerEntry[]
+
+  @@index([customerUserId, createdAt])
+  @@index([status, createdAt])
+}
+
+model PaymentIdempotencyKey {
+  id             String   @id @default(cuid())
+  customerUserId String
+  idempotencyKey String
+  paymentId      String
+  createdAt      DateTime @default(now())
+
+  @@unique([customerUserId, idempotencyKey])
+  @@index([createdAt])
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String
+  eventId     String   @unique
+  eventType   String
+  payloadHash String
+  processedAt DateTime @default(now())
+
+  @@index([provider, processedAt])
+}
+
+model Refund {
+  id                String       @id @default(cuid())
+  paymentId         String
+  amountPaise       Int
+  reason            String?
+  status            RefundStatus @default(PENDING)
+  providerRefundId  String?      @unique
+  idempotencyKey    String
+  initiatedByUserId String?
+  processedAt       DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  payment           Payment                   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  earningAdjustment DriverEarningLedgerEntry?
+
+  @@unique([paymentId, idempotencyKey])
+  @@index([paymentId, createdAt])
+}
+
+model PaymentAuditEvent {
+  id            String                @id @default(cuid())
+  paymentId     String
+  actorUserId   String?
+  eventType     PaymentAuditEventType
+  fromStatus    PaymentStatus?
+  toStatus      PaymentStatus?
+  outcome       AuditOutcome
+  correlationId String
+  metadataJson  Json?
+  createdAt     DateTime              @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, createdAt])
+}
+
+model CustomerVehicle {
+  id                 String              @id @default(cuid())
+  customerProfileId  String
+  nickname           String
+  makeModel          String
+  registrationNumber String
+  transmission       VehicleTransmission
+  category           VehicleCategory
+  fuelType           VehicleFuelType     @default(PETROL)
+  isDefault          Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  bookings        Booking[]
+
+  @@unique([customerProfileId, registrationNumber])
+  @@index([customerProfileId, isDefault])
+}
+
+model DriverKycDocument {
+  id                   String            @id @default(cuid())
+  driverProfileId      String
+  documentType         KycDocumentType
+  documentNumberMasked String
+  storageKey           String            @unique
+  /// Where the file bytes live: 'none' = legacy metadata-only row, 'local-private' | 'supabase-private' | ...
+  storageProvider      String            @default("none")
+  /// SHA-256 (hex) of the stored bytes, to detect tampering.
+  sha256               String?
+  mimeType             String
+  sizeBytes            Int
+  status               KycDocumentStatus @default(PENDING)
+  rejectionReason      String?
+  reviewedByAdminId    String?
+  reviewedAt           DateTime?
+  /// Expiry date printed on the document (licence / ID). Null = no expiry or not provided.
+  expiresAt            DateTime?
+  /// Set when the 'expiring soon' reminder was sent, so it is sent once per document.
+  expiryReminderSentAt DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@index([driverProfileId, documentType, status])
+  @@index([status, expiresAt])
+  @@index([status, createdAt])
+}
+
+model AdminAuditLog {
+  id           String   @id @default(cuid())
+  adminUserId  String
+  action       String
+  targetType   String
+  targetId     String
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  @@index([adminUserId, createdAt])
+  @@index([targetType, targetId])
+}
+
+model BookingAuditEvent {
+  id            String         @id @default(cuid())
+  bookingId     String
+  actorUserId   String?
+  fromStatus    BookingStatus?
+  toStatus      BookingStatus
+  reason        String?
+  correlationId String
+  createdAt     DateTime       @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+}
+
+model BookingIdempotencyKey {
+  id             String   @id @default(cuid())
+  customerUserId String
+  idempotencyKey String
+  bookingId      String
+  createdAt      DateTime @default(now())
+
+  @@unique([customerUserId, idempotencyKey])
+  @@index([createdAt])
+}
+
+model AdminProfile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  department   String?
+  isSuperAdmin Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime  @default(now())
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model OtpChallenge {
+  id               String     @id @default(cuid())
+  userId           String?
+  normalizedMobile String
+  purpose          OtpPurpose
+  codeHash         String
+  attempts         Int        @default(0)
+  maxAttempts      Int        @default(5)
+  resendCount      Int        @default(0)
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  invalidatedAt    DateTime?
+  lastSentAt       DateTime   @default(now())
+  createdAt        DateTime   @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([normalizedMobile, purpose, expiresAt])
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerificationToken {
+  id              String    @id @default(cuid())
+  userId          String
+  normalizedEmail String
+  tokenHash       String    @unique
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model AuthAuditLog {
+  id            String             @id @default(cuid())
+  actorUserId   String?
+  targetUserId  String?
+  eventType     AuthAuditEventType
+  outcome       AuditOutcome
+  correlationId String
+  ipAddress     String?
+  userAgent     String?
+  metadataJson  Json?
+  createdAt     DateTime           @default(now())
+
+  actor  User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  target User? @relation("AuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([eventType, createdAt])
+  @@index([correlationId])
+}
+
+// ============================================================================
+// Phase 9 / Operations, Disputes, Notifications & Hardening
+// ============================================================================
+
+enum NotificationCategory {
+  BOOKING
+  TRIP
+  PAYMENT
+  KYC
+  DISPUTE
+  SECURITY
+  OFFER
+}
+
+enum NotificationDeliveryChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+  PUSH
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  ATTEMPTED
+  DELIVERED
+  FAILED
+  UNSUPPORTED
+}
+
+enum DisputeCategory {
+  SERVICE_QUALITY
+  BILLING_ISSUE
+  SAFETY_CONCERN
+  DRIVER_BEHAVIOR
+  CUSTOMER_BEHAVIOR
+  OTHER
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ReviewModerationStatus {
+  PUBLISHED
+  FLAGGED
+  HIDDEN
+}
+
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED_PAISE
+}
+
+model Notification {
+  id              String               @id @default(cuid())
+  recipientUserId String
+  category        NotificationCategory
+  eventKey        String
+  idempotencyKey  String               @unique
+  titleKey        String
+  bodyKey         String
+  paramsJson      Json?
+  actionUrl       String?
+  isRead          Boolean              @default(false)
+  readAt          DateTime?
+  createdAt       DateTime             @default(now())
+
+  recipient  User                   @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([recipientUserId, isRead, createdAt])
+  @@index([recipientUserId, createdAt])
+}
+
+model NotificationDelivery {
+  id                String                      @id @default(cuid())
+  notificationId    String
+  channel           NotificationDeliveryChannel
+  status            NotificationDeliveryStatus  @default(QUEUED)
+  providerName      String
+  providerMessageId String?
+  attempts          Int                         @default(0)
+  lastError         String?
+  attemptedAt       DateTime?
+  deliveredAt       DateTime?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([status, createdAt])
+}
+
+model TripDispute {
+  id                String          @id @default(cuid())
+  disputeRef        String          @unique
+  tripId            String
+  bookingId         String
+  raisedByUserId    String
+  raisedByRole      UserRole
+  category          DisputeCategory
+  description       String
+  evidenceRef       String?
+  status            DisputeStatus   @default(OPEN)
+  assignedAdminId   String?
+  resolutionNote    String?
+  resolvedByAdminId String?
+  resolvedAt        DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  trip     Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  reporter User    @relation("DisputeReporter", fields: [raisedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([tripId])
+  @@index([raisedByUserId, createdAt])
+}
+
+model TripReview {
+  id                 String                 @id @default(cuid())
+  tripId             String                 @unique
+  bookingId          String                 @unique
+  customerUserId     String
+  driverProfileId    String
+  rating             Int
+  comment            String?
+  moderationStatus   ReviewModerationStatus @default(PUBLISHED)
+  moderatedByAdminId String?
+  moderationNote     String?
+  moderatedAt        DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  trip          Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer      User          @relation("ReviewAuthor", fields: [customerUserId], references: [id], onDelete: Cascade)
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@index([driverProfileId, moderationStatus, createdAt])
+  @@index([moderationStatus, createdAt])
+}
+
+model OfferCoupon {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  title            String
+  description      String?
+  discountType     CouponDiscountType
+  discountValue    Int
+  minBookingPaise  Int                @default(0)
+  maxDiscountPaise Int?
+  maxTotalUses     Int?
+  usedCount        Int                @default(0)
+  perCustomerLimit Int                @default(1)
+  validFrom        DateTime
+  validUntil       DateTime
+  isActive         Boolean            @default(true)
+  createdByAdminId String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  redemptions CouponRedemption[]
+
+  @@index([isActive, validFrom, validUntil])
+}
+
+model CouponRedemption {
+  id             String   @id @default(cuid())
+  couponId       String
+  customerUserId String
+  paymentId      String   @unique
+  discountPaise  Int
+  redeemedAt     DateTime @default(now())
+
+  coupon   OfferCoupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  customer User        @relation(fields: [customerUserId], references: [id], onDelete: Cascade)
+  payment  Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, customerUserId])
+}
+
+// ============================================================================
+// Phase 12 — Commercial Operations, Driver Earnings & Payout Foundation
+// ============================================================================
+
+enum DriverEarningEntryType {
+  EARNING
+  REFUND_ADJUSTMENT
+}
+
+enum DriverEarningStatus {
+  PENDING_SETTLEMENT
+  SETTLED
+  ADJUSTED
+  CASH_COLLECTED
+}
+
+enum DriverPayoutStatus {
+  PENDING
+  PROCESSING
+  SETTLED
+  FAILED
+}
+
+model DriverEarningLedgerEntry {
+  id                    String                 @id @default(cuid())
+  driverProfileId       String
+  tripId                String
+  paymentId             String
+  entryType             DriverEarningEntryType @default(EARNING)
+  refundId              String?                @unique
+  parentEntryId         String?
+  isDemoDerived         Boolean                @default(true)
+  pricingSettingKey     String                 @default("pricing.demo.platform_commission_bps")
+  grossAmountPaise      Int
+  commissionBpsSnapshot Int
+  commissionPaise       Int
+  driverNetPaise        Int
+  status                DriverEarningStatus    @default(PENDING_SETTLEMENT)
+  payoutId              String?
+  /// CASH_COLLECTED entries only: set when the platform commission on this cash trip was netted
+  /// against the driver's online earnings in a payout.
+  cashDuesRecoveredAt   DateTime?
+  cashDuesPayoutId      String?
+  note                  String?
+  createdAt             DateTime               @default(now())
+
+  driverProfile  DriverProfile              @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  trip           Trip                       @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  payment        Payment                    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  refund         Refund?                    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  parentEntry    DriverEarningLedgerEntry?  @relation("LedgerAdjustmentParent", fields: [parentEntryId], references: [id], onDelete: Restrict)
+  adjustments    DriverEarningLedgerEntry[] @relation("LedgerAdjustmentParent")
+  payout         DriverPayout?              @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  cashDuesPayout DriverPayout?              @relation("CashDuesRecovery", fields: [cashDuesPayoutId], references: [id], onDelete: SetNull)
+
+  @@index([cashDuesPayoutId])
+  @@index([driverProfileId, status, createdAt])
+  @@index([tripId, createdAt])
+  @@index([paymentId, entryType])
+  @@index([parentEntryId])
+  @@index([isDemoDerived, status])
+  @@index([payoutId])
+}
+
+model DriverPayout {
+  id                     String             @id @default(cuid())
+  payoutRef              String             @unique
+  driverProfileId        String
+  amountPaise            Int
+  currency               String             @default("INR")
+  status                 DriverPayoutStatus @default(PENDING)
+  idempotencyKey         String             @unique
+  providerName           String             @default("unconfigured")
+  providerPayoutId       String?            @unique
+  failureReason          String?
+  initiatedByAdminId     String?
+  /// Manual bank transfer reference (UTR / transaction id) entered by the admin when marking SETTLED.
+  manualReference        String?
+  notes                  String?
+  /// Platform commission on cash trips netted against this payout (already subtracted from amountPaise).
+  cashDuesRecoveredPaise Int                @default(0)
+  settledAt              DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  driverProfile   DriverProfile              @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  ledgerEntries   DriverEarningLedgerEntry[]
+  cashDuesEntries DriverEarningLedgerEntry[] @relation("CashDuesRecovery")
+  feeEntries      BookingCancellationFee[]
+
+  @@index([driverProfileId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Browser Web Push (VAPID) subscription, one row per browser/device endpoint.
+/// `endpoint` is globally unique: if a browser signs in as another user, the row is re-assigned.
+model PushSubscription {
+  id            String    @id @default(cuid())
+  userId        String
+  endpoint      String    @unique
+  p256dhKey     String
+  authKey       String
+  userAgent     String?
+  failureCount  Int       @default(0)
+  lastSuccessAt DateTime?
+  lastFailureAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ── Support tickets ─────────────────────────────────────────────────────────────────────────────
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_USER
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketCategory {
+  BOOKING
+  PAYMENT
+  REFUND
+  TRIP
+  ACCOUNT
+  KYC
+  SAFETY
+  APP_ISSUE
+  OTHER
+}
+
+enum SupportTicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model SupportTicket {
+  id              String                @id @default(cuid())
+  ticketRef       String                @unique
+  userId          String
+  /// CUSTOMER or DRIVER: which portal raised it.
+  requesterRole   UserRole
+  category        SupportTicketCategory
+  priority        SupportTicketPriority @default(NORMAL)
+  status          SupportTicketStatus   @default(OPEN)
+  subject         String
+  bookingId       String?
+  assignedAdminId String?
+  lastMessageAt   DateTime              @default(now())
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  user     User                   @relation("TicketRequester", fields: [userId], references: [id], onDelete: Cascade)
+  booking  Booking?               @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  messages SupportTicketMessage[]
+
+  @@index([userId, createdAt])
+  @@index([status, lastMessageAt])
+  @@index([requesterRole, status])
+}
+
+model SupportTicketMessage {
+  id             String   @id @default(cuid())
+  ticketId       String
+  authorUserId   String
+  /// CUSTOMER, DRIVER or ADMIN
+  authorRole     UserRole
+  body           String
+  /// Admin-only note, never shown to the requester.
+  isInternalNote Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User          @relation("TicketMessageAuthor", fields: [authorUserId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+// ── Booking rescheduling ────────────────────────────────────────────────────────────────────────
+
+enum RescheduleStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+/// A customer's request to move an accepted booking. At most ONE pending request per booking
+/// (partial unique index in the migration).
+model BookingRescheduleRequest {
+  id                String           @id @default(cuid())
+  bookingId         String
+  requestedByUserId String
+  requestedByRole   UserRole
+  oldStartAt        DateTime
+  oldEndAt          DateTime
+  newStartAt        DateTime
+  newEndAt          DateTime
+  reason            String?
+  status            RescheduleStatus @default(PENDING)
+  respondedByUserId String?
+  responseNote      String?
+  respondedAt       DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, status])
+  @@index([status, createdAt])
+}
+
+// ── Notification preferences ────────────────────────────────────────────────────────────────────
+
+/// Per-user, per-category delivery choices for the optional channels. In-app notifications are
+/// always kept; SECURITY notifications cannot be switched off. Missing row = defaults (all on,
+/// except OFFER which is off).
+model NotificationPreference {
+  id           String               @id @default(cuid())
+  userId       String
+  category     NotificationCategory
+  pushEnabled  Boolean              @default(true)
+  emailEnabled Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+}
+
+enum BookingEndReason {
+  DRIVER_DECLINED
+  CUSTOMER_CANCELLED
+  CUSTOMER_LATE_CANCELLED
+  DRIVER_CANCELLED
+  CUSTOMER_NO_SHOW
+  DRIVER_NO_SHOW
+  EXPIRED_UNANSWERED
+  PAYMENT_NOT_COMPLETED
+}
+
+enum NoShowParty {
+  CUSTOMER
+  DRIVER
+}
+
+enum NoShowReportStatus {
+  APPLIED
+  REVERSED
+}
+
+enum CancellationFeeKind {
+  LATE_CANCEL
+  CUSTOMER_NO_SHOW
+}
+
+enum FeeSettlementStatus {
+  PENDING_SETTLEMENT
+  SETTLED
+  REVERSED
+}
+
+/// A no-show report on an accepted booking. One per booking. The policy outcome (fee / refund / strike)
+/// is applied immediately and can be reversed by an admin.
+model BookingNoShowReport {
+  id                String             @id @default(cuid())
+  bookingId         String             @unique
+  party             NoShowParty
+  reportedByUserId  String
+  reportedByRole    UserRole
+  note              String?
+  status            NoShowReportStatus @default(APPLIED)
+  reversedByAdminId String?
+  reversedAt        DateTime?
+  reversalReason    String?
+  createdAt         DateTime           @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([party, status, createdAt])
+}
+
+/// Cancellation / no-show fee kept from a prepaid booking. The driver earns the fee minus commission,
+/// paid out with the driver's other balance. Fees exist only for prepaid (online) bookings.
+model BookingCancellationFee {
+  id                    String              @id @default(cuid())
+  bookingId             String              @unique
+  driverProfileId       String
+  kind                  CancellationFeeKind
+  feePaise              Int
+  commissionBpsSnapshot Int
+  commissionPaise       Int
+  driverNetPaise        Int
+  status                FeeSettlementStatus @default(PENDING_SETTLEMENT)
+  payoutId              String?
+  isDemoDerived         Boolean             @default(true)
+  createdAt             DateTime            @default(now())
+
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  payout        DriverPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  @@index([driverProfileId, status])
+  @@index([payoutId])
+}
+
+/// Latest GPS position of the driver for an active trip. One row per trip, overwritten on each ping and
+/// deleted when the trip completes (no location history is kept).
+model TripLiveLocation {
+  tripId          String   @id
+  driverProfileId String
+  lat             Float
+  lng             Float
+  accuracyM       Float?
+  headingDeg      Float?
+  speedMps        Float?
+  recordedAt      DateTime
+  updatedAt       DateTime @updatedAt
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
+}
+
+/// In-app chat between the customer and the driver of one booking.
+model BookingMessage {
+  id           String    @id @default(cuid())
+  bookingId    String
+  senderUserId String
+  senderRole   UserRole
+  body         String
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@index([bookingId, senderRole, readAt])
+}
+
+/// Where the platform pays the driver. The account number is stored encrypted; only the last 4 digits are
+/// shown. Admins see it when preparing a manual payout.
+model DriverPayoutAccount {
+  id                     String   @id @default(cuid())
+  driverProfileId        String   @unique
+  accountHolderName      String
+  accountNumberEncrypted String
+  accountLast4           String
+  ifsc                   String
+  upiId                  String?
+  updatedAt              DateTime @updatedAt
+  createdAt              DateTime @default(now())
+
+  driverProfile DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+}

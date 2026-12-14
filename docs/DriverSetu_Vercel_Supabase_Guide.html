@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DriverSetu — Vercel + Supabase Setup Guide</title>
+<style>
+  @page { size: A4; margin: 18mm 15mm 18mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Arial, "Noto Sans", sans-serif; color: #1b2433; font-size: 10.5pt; line-height: 1.5; }
+  h1 { font-size: 26pt; margin: 0 0 4px; color: #0b1f44; }
+  h2 { font-size: 16pt; color: #0b1f44; border-bottom: 2px solid #d4a017; padding-bottom: 4px; margin-top: 26px; page-break-after: avoid; }
+  h3 { font-size: 12.5pt; color: #14306b; margin: 18px 0 4px; page-break-after: avoid; }
+  p { margin: 6px 0; }
+  .cover { background: #0b1f44; color: #fff; padding: 34px 30px; border-radius: 12px; margin-bottom: 18px; }
+  .cover h1 { color: #fff; }
+  .cover .gold { color: #f0c24b; font-size: 13pt; font-weight: 700; }
+  .cover p { color: #d6def0; }
+  pre { background: #0f172a; color: #e6edf7; padding: 10px 12px; border-radius: 8px; font-size: 8.8pt; line-height: 1.45; white-space: pre-wrap; word-break: break-all; page-break-inside: avoid; }
+  code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 9pt; background: #eef2f9; padding: 1px 4px; border-radius: 4px; }
+  pre code { background: none; padding: 0; color: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 9.3pt; }
+  th, td { border: 1px solid #c9d2e3; padding: 5px 7px; vertical-align: top; text-align: left; }
+  th { background: #e8eefb; }
+  tr { page-break-inside: avoid; }
+  .note { border-left: 4px solid #d4a017; background: #fff8e1; padding: 8px 12px; margin: 10px 0; page-break-inside: avoid; }
+  .warn { border-left: 4px solid #c0392b; background: #fdecea; padding: 8px 12px; margin: 10px 0; page-break-inside: avoid; }
+  .ok { border-left: 4px solid #1e8e3e; background: #e8f5e9; padding: 8px 12px; margin: 10px 0; page-break-inside: avoid; }
+  ol, ul { margin: 6px 0 6px 20px; padding: 0; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8pt; font-weight: 700; padding: 1px 6px; border-radius: 8px; color: #fff; }
+  .req { background: #c0392b; } .opt { background: #6b7a99; } .later { background: #b7791f; }
+  .pb { page-break-before: always; }
+  .flow { border: 1px solid #c9d2e3; border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: #f7f9fd; page-break-inside: avoid; }
+  .toc li { margin: 2px 0; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="gold">DriverSetu</div>
+  <h1>Setup, Credentials &amp; Deployment Guide</h1>
+  <p>Vercel (hosting) + Supabase (PostgreSQL) — every credential, every command, the database migrations and seed, and how the app works end to end.</p>
+  <p style="font-size:9pt">Written for the project as it stands on 2026-12-09 (Next.js 16, Prisma 7, PostgreSQL). Follow the parts in order.</p>
+</div>
+
+<h3>Contents</h3>
+<ol class="toc">
+  <li>What you need before you start</li>
+  <li>Part A — Supabase database (project, connection strings, TLS)</li>
+  <li>Part B — Every credential, step by step</li>
+  <li>Part C — Run the project locally (migrations + seed + admin)</li>
+  <li>Part D — Deploy to Vercel</li>
+  <li>Part E — After deploy: webhook, health check, smoke test</li>
+  <li>Part F — How the app works (flows for Customer, Driver, Admin, Money)</li>
+  <li>Part G — Troubleshooting</li>
+  <li>Part H — What is NOT production-ready yet (read this honestly)</li>
+  <li>Part I — Launch features &amp; extra credentials (private KYC storage, crons, live-payment checks)</li>
+</ol>
+
+<div class="warn"><b>Never commit secrets.</b> Keep every value in <code>.env</code> (local) and in Vercel's Environment Variables screen (cloud). <code>.env</code> is git-ignored. Never paste keys into chat, tickets or screenshots.</div>
+
+<h2>1. What you need before you start</h2>
+<table>
+<tr><th>Item</th><th>Why</th></tr>
+<tr><td>Node.js 20+ and npm</td><td>Run the app, Prisma and scripts. Check: <code>node -v</code></td></tr>
+<tr><td>Git + a GitHub account</td><td>Vercel deploys from a Git repository.</td></tr>
+<tr><td>Supabase account (supabase.com)</td><td>Managed PostgreSQL database.</td></tr>
+<tr><td>Vercel account (vercel.com)</td><td>Hosting. <b>Hobby is non-commercial only</b>; a paid marketplace needs Vercel Pro.</td></tr>
+<tr><td>Razorpay account</td><td>Online payments (test keys are free, live keys need KYC).</td></tr>
+<tr><td>Google Cloud project (optional)</td><td>"Continue with Google" login.</td></tr>
+<tr><td>Upstash account (needed for commercial production)</td><td>Rate-limit store that works on serverless.</td></tr>
+</table>
+
+<h2>2. Part A — Supabase database</h2>
+
+<h3>A1. Create the project</h3>
+<ol>
+  <li>Sign in at <b>supabase.com</b> → <b>New project</b>.</li>
+  <li>Pick an organization, name it <code>driversetu</code>, choose the region closest to your users (for India: <b>Mumbai, ap-south-1</b>).</li>
+  <li>Set a <b>Database Password</b>. Use a long random one and save it in a password manager — Supabase shows it only once.</li>
+  <li>Wait ~2 minutes until the project is ready.</li>
+</ol>
+<div class="note"><b>Tip:</b> prefer a password with letters and digits only. If it contains characters like <code>@ : / # ? %</code> you must URL-encode them inside the connection string (for example <code>@</code> → <code>%40</code>, <code>#</code> → <code>%23</code>).</div>
+
+<h3>A2. Get the connection strings</h3>
+<p>In the Supabase dashboard open <b>Project Settings → Database → Connection string</b> (or the green <b>Connect</b> button). You need two strings:</p>
+<table>
+<tr><th>Name</th><th>Used for</th><th>Shape</th></tr>
+<tr><td><b>Session pooler</b> (port 5432)</td><td><b>Migrations and seed</b> (run from your laptop). Works over IPv4.</td><td><code>postgresql://postgres.&lt;project-ref&gt;:&lt;PASSWORD&gt;@aws-0-&lt;region&gt;.pooler.supabase.com:5432/postgres</code></td></tr>
+<tr><td><b>Transaction pooler</b> (port 6543)</td><td><b>Vercel runtime</b> (many short-lived serverless functions).</td><td><code>postgresql://postgres.&lt;project-ref&gt;:&lt;PASSWORD&gt;@aws-0-&lt;region&gt;.pooler.supabase.com:6543/postgres</code></td></tr>
+</table>
+<p>Copy the exact host from the dashboard — the region part differs per project. Replace <code>[YOUR-PASSWORD]</code> with your real password.</p>
+<div class="note"><b>Why two?</b> Prisma migrations take database locks and must use a session-style connection (port 5432). Serverless functions on Vercel open lots of short connections, so the transaction pooler (port 6543) protects Supabase's connection limit. The "Direct connection" string (<code>db.&lt;ref&gt;.supabase.co</code>) is IPv6-only on many plans and often fails from home networks — use the session pooler instead.</div>
+
+<h3>A3. TLS (encryption) settings</h3>
+<p>The app has a <code>DATABASE_SSL</code> variable (added for Supabase):</p>
+<table>
+<tr><th>Value</th><th>Meaning</th></tr>
+<tr><td><code>no-verify</code></td><td>Encrypted connection, certificate chain not verified. <b>Simplest for Supabase</b> — use this to get running.</td></tr>
+<tr><td><code>verify</code></td><td>Full verification. Also set <code>DATABASE_SSL_CA</code> to Supabase's CA certificate (Project Settings → Database → SSL Configuration → download). If pasting into one line, replace line breaks with <code>\n</code>.</td></tr>
+<tr><td><code>disable</code></td><td>No TLS. Only for local Docker/localhost.</td></tr>
+</table>
+<p>If you leave it unset: localhost connects without TLS; any remote host uses full verification (which fails on Supabase without the CA). So <b>set <code>DATABASE_SSL=no-verify</code></b> for Supabase unless you provide the CA.</p>
+
+<h2 class="pb">3. Part B — Every credential, step by step</h2>
+<p>Legend: <span class="tag req">REQUIRED</span> the app will not run without it · <span class="tag opt">OPTIONAL</span> feature stays off or in test mode · <span class="tag later">LATER</span> not wired to a real vendor yet.</p>
+
+<h3>B1. Core settings <span class="tag req">REQUIRED</span></h3>
+<table>
+<tr><th>Variable</th><th>Value / how to get it</th></tr>
+<tr><td><code>DATABASE_URL</code></td><td>The Supabase string from Part A. Local migrations: session pooler (5432). Vercel: transaction pooler (6543). Append <code>?sslmode=require</code> only if the Prisma CLI complains about TLS.</td></tr>
+<tr><td><code>DATABASE_SSL</code></td><td><code>no-verify</code> (see A3).</td></tr>
+<tr><td><code>SESSION_SECRET</code></td><td>At least 32 characters, random. Generate: <code>openssl rand -base64 48</code>. Use a <b>different</b> secret for each environment. Changing it logs everyone out.</td></tr>
+<tr><td><code>NEXT_PUBLIC_APP_URL</code></td><td>Local: <code>http://localhost:3000</code>. Vercel: your real URL, e.g. <code>https://driversetu.vercel.app</code> (no trailing slash).</td></tr>
+<tr><td><code>NEXT_PUBLIC_APP_NAME</code></td><td><code>DriverSetu</code></td></tr>
+<tr><td><code>APP_ENVIRONMENT</code></td><td><code>demo</code> for evaluation/staging (test-mode payments, demo banner). <code>production</code> only for the real commercial launch — it forbids the in-memory rate limiter and is the only mode allowed to use live Razorpay keys.</td></tr>
+<tr><td><code>NODE_ENV</code></td><td>Vercel sets <code>production</code> automatically. Locally use <code>development</code>.</td></tr>
+<tr><td><code>SESSION_TTL_DAYS</code></td><td>Optional; how long a login lasts.</td></tr>
+<tr><td><code>NEXT_PUBLIC_SUPPORT_EMAIL</code></td><td><span class="tag opt">OPTIONAL</span> Shown on the Help &amp; Support page.</td></tr>
+<tr><td><code>NEXT_PUBLIC_LEGAL_BUSINESS_NAME</code>, <code>NEXT_PUBLIC_LEGAL_ADDRESS</code>, <code>NEXT_PUBLIC_GRIEVANCE_OFFICER_NAME</code>, <code>NEXT_PUBLIC_GRIEVANCE_OFFICER_EMAIL</code>, <code>NEXT_PUBLIC_SUPPORT_PHONE</code></td><td><span class="tag req">BEFORE LAUNCH</span> Fill the Terms, Privacy and Cancellation pages (<code>/en/legal/terms</code>, <code>/privacy</code>, <code>/cancellation</code>). Anything left empty shows as a highlighted "[… — to be confirmed]" placeholder. The legal text is a <b>draft for a lawyer to review</b> — get it reviewed before launch.</td></tr>
+</table>
+
+<h3>B2. Razorpay (online payments) <span class="tag opt">OPTIONAL for demo</span> <span class="tag req">REQUIRED for real prepay</span></h3>
+<ol>
+  <li>Sign up at <b>razorpay.com</b> and open the Dashboard. Keep the top toggle on <b>Test Mode</b>.</li>
+  <li><b>Account &amp; Settings → API Keys → Generate Test Key.</b> Copy <b>Key Id</b> (starts <code>rzp_test_</code>) and <b>Key Secret</b> (shown once).</li>
+  <li>Set:
+<pre><code>RAZORPAY_MODE=test
+RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxx
+RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxx
+PAYMENT_PROVIDER=razorpay</code></pre>
+  </li>
+  <li><b>Webhook</b> (do this after the first deploy — Part E): <b>Settings → Webhooks → Add New Webhook</b>.
+    <ul>
+      <li>URL: <code>https://&lt;your-domain&gt;/api/webhooks/razorpay</code></li>
+      <li>Secret: invent a long random string and put the same value in <code>RAZORPAY_WEBHOOK_SECRET</code></li>
+      <li>Active events: <code>payment.captured</code>, <code>payment.failed</code>, and the refund events (<code>refund.processed</code>, <code>refund.failed</code>)</li>
+    </ul>
+  </li>
+  <li>Verify the keys: <code>npm run check:razorpay</code></li>
+</ol>
+<div class="note"><b>Rules the app enforces:</b> a <code>rzp_test_</code> key requires <code>RAZORPAY_MODE=test</code>; a <code>rzp_live_</code> key requires <code>RAZORPAY_MODE=live</code> <b>and</b> <code>APP_ENVIRONMENT=production</code>. Without Razorpay keys the app uses a built-in <b>test payment provider</b>, and booking-time prepayment is switched off (customers pay after the trip, online-test or cash).</div>
+<p><b>Test card:</b> in test mode Razorpay accepts its published test cards/UPI — see Razorpay's "Test card details" page. No real money moves.</p>
+
+<h3>B3. Web push notifications (VAPID) <span class="tag opt">OPTIONAL</span></h3>
+<pre><code>npx web-push generate-vapid-keys</code></pre>
+<p>Copy the output into:</p>
+<pre><code>VAPID_PUBLIC_KEY=BM...
+VAPID_PRIVATE_KEY=...
+VAPID_SUBJECT=mailto:you@yourdomain.com</code></pre>
+<p>All three must be set, otherwise push stays off (in-app notifications still work). Browsers need HTTPS (Vercel provides it) or localhost.</p>
+
+<h3>B4. Google sign-in <span class="tag opt">OPTIONAL</span></h3>
+<ol>
+  <li>Go to <b>console.cloud.google.com</b> → create/select a project.</li>
+  <li><b>APIs &amp; Services → OAuth consent screen</b>: choose External, fill app name and support email, save. Add yourself under Test users while in Testing.</li>
+  <li><b>Credentials → Create Credentials → OAuth client ID → Web application.</b></li>
+  <li><b>Authorized redirect URIs:</b> add <code>http://localhost:3000/api/auth/google/callback</code> and <code>https://&lt;your-domain&gt;/api/auth/google/callback</code>.</li>
+  <li>Copy the values:
+<pre><code>GOOGLE_OAUTH_PROVIDER=google
+GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-xxxx
+GOOGLE_REDIRECT_URI=https://&lt;your-domain&gt;/api/auth/google/callback</code></pre>
+  </li>
+</ol>
+<p>For local development without Google, set <code>GOOGLE_OAUTH_PROVIDER=test</code> and use phone/password login.</p>
+
+<h3>B5. Rate limiting — Upstash Redis <span class="tag req">REQUIRED for commercial production</span></h3>
+<ol>
+  <li>Sign up at <b>upstash.com</b> → <b>Create Database</b> (Redis), pick a region near Vercel's.</li>
+  <li>Open the database → <b>REST API</b> section → copy <b>UPSTASH_REDIS_REST_URL</b> and <b>UPSTASH_REDIS_REST_TOKEN</b>.</li>
+  <li>Set:
+<pre><code>RATE_LIMIT_PROVIDER=redis
+UPSTASH_REDIS_REST_URL=https://xxxx.upstash.io
+UPSTASH_REDIS_REST_TOKEN=xxxx</code></pre>
+  </li>
+</ol>
+<p>For local use and demo staging, <code>RATE_LIMIT_PROVIDER=memory</code> (the default) is accepted, but it does not hold across serverless instances.</p>
+
+<h3>B6. Private file storage for KYC documents <span class="tag later">LATER</span></h3>
+<p>Variables exist (<code>STORAGE_PROVIDER</code>, <code>STORAGE_BUCKET</code>, <code>STORAGE_REGION</code>, <code>STORAGE_ENDPOINT</code>, <code>STORAGE_ACCESS_KEY_ID</code>, <code>STORAGE_SECRET_ACCESS_KEY</code>) and accept S3-compatible settings, but <b>uploaded KYC files are currently recorded as metadata only</b> — the real upload/download is not built yet. Leave the default <code>STORAGE_PROVIDER=local-private</code> for now. Supabase Storage (S3-compatible) or Cloudflare R2 can be used once the integration is built.</p>
+
+<h3>B7. SMS (OTP) — MSG91 <span class="tag req">REQUIRED for real login OTP</span></h3>
+<p>Indian SMS must be sent through a <b>DLT-registered</b> sender and template (TRAI rule), so this takes a few days of approvals. Start it first. The app talks to <b>MSG91</b> (Flow API).</p>
+<ol>
+  <li><b>MSG91 account:</b> sign up at <b>msg91.com</b>, complete the business KYC, and recharge SMS credits.</li>
+  <li><b>DLT registration</b> (once, on any telecom operator's DLT portal: Jio TrueConnect, Airtel, Vi or BSNL):
+    <ul>
+      <li>Register your business as a <b>Principal Entity</b> → you get a <b>PE ID</b>.</li>
+      <li>Register a <b>Header / Sender ID</b> (6 letters, e.g. <code>DRVSTU</code>).</li>
+      <li>Register a <b>Content Template</b> of type <i>Service Implicit / OTP</i>, for example:<br>
+        <code>Your DriverSetu verification code is {#var#}. It is valid for 5 minutes. Do not share it with anyone.</code><br>
+        When approved you get a <b>DLT Template ID</b>.</li>
+    </ul>
+  </li>
+  <li><b>In MSG91:</b> add your PE ID and DLT template under the DLT section, then create a <b>Flow template</b> (SMS → Templates) using that DLT template. In the template body the code variable must be written <code>##OTP##</code> (matching <code>MSG91_OTP_VARIABLE</code>). Save and copy the <b>MSG91 Template ID</b>. (Menu names can differ slightly between MSG91 dashboard versions.)</li>
+  <li><b>Auth key:</b> MSG91 dashboard → profile/settings → <b>Authkey</b> → copy it.</li>
+  <li>Set:
+<pre><code>OTP_PROVIDER=msg91
+MSG91_AUTH_KEY=xxxxxxxxxxxxxxxxxxxxxxxx
+MSG91_OTP_TEMPLATE_ID=xxxxxxxxxxxxxxxxxxxxxxxx
+MSG91_OTP_VARIABLE=OTP</code></pre>
+  </li>
+  <li><b>Test one real SMS</b> (uses one credit):
+<pre><code>npm run check:delivery -- --sms +91XXXXXXXXXX</code></pre>
+  It prints <b>PASS SMS</b> when MSG91 accepts the message; the phone should receive it within seconds.</li>
+</ol>
+<div class="note">The SMS text and sender ID are fixed by your approved DLT template — the app only supplies the phone number and the 6-digit code. Until the template is approved, MSG91 rejects the message (you will see the reason in <code>FAIL SMS</code>).</div>
+
+<h3>B7b. Email — Brevo or Resend <span class="tag req">REQUIRED for real email</span></h3>
+<p>Used for email verification and password reset. Pick <b>one</b> provider. Both are called over HTTPS, so they work on Vercel with no extra setup.</p>
+<p><b>Option 1 — Brevo (recommended; free tier ~300 emails/day):</b></p>
+<ol>
+  <li>Sign up at <b>brevo.com</b>.</li>
+  <li><b>Senders, Domains &amp; Dedicated IPs → Domains → Add a domain</b> (e.g. <code>driversetu.in</code>) and add the DNS records Brevo shows (SPF, DKIM, DMARC) at your domain registrar. Click <b>Authenticate</b>. (For a quick test you can instead verify a single sender address under <b>Senders</b>.)</li>
+  <li><b>SMTP &amp; API → API Keys → Generate a new API key</b> → copy it (shown once).</li>
+  <li>Set:
+<pre><code>EMAIL_PROVIDER=brevo
+BREVO_API_KEY=xkeysib-xxxxxxxx
+EMAIL_FROM_ADDRESS=no-reply@driversetu.in
+EMAIL_FROM_NAME=DriverSetu</code></pre></li>
+</ol>
+<p><b>Option 2 — Resend (free tier ~100 emails/day):</b> resend.com → <b>Domains → Add Domain</b> → add the DNS records → <b>Verify</b>; then <b>API Keys → Create</b>. Set <code>EMAIL_PROVIDER=resend</code>, <code>RESEND_API_KEY=re_xxx</code>, and the same <code>EMAIL_FROM_ADDRESS</code> / <code>EMAIL_FROM_NAME</code>.</p>
+<div class="warn"><b>The sender address must belong to a verified domain or verified sender.</b> Do not use a personal <code>@gmail.com</code> address as the sender — providers and mailbox services will reject or spam-fold it. You need a domain you control to add the DNS records.</div>
+<p><b>Test one real email:</b></p>
+<pre><code>npm run check:delivery -- --email you@example.com</code></pre>
+<p>Prints <b>PASS EMAIL</b> when the provider accepts it; check the inbox and spam folder. The email contains a link to <code>/en/verify-email?token=…</code> (verification) or <code>/en/reset-password?token=…</code> (password reset) on your <code>NEXT_PUBLIC_APP_URL</code> — so that variable must be your real https URL in production.</p>
+<p><b>Behaviour you should know:</b> if the SMS or email provider is down, the user is not shown an error that would reveal whether an account exists; the failure is written to the server log (Vercel → Logs: "OTP SMS delivery failed" / "Email delivery failed") and the user can request again. Registration never fails because an email could not be sent. Both senders time out after 8 seconds and retry once.</p>
+
+<h3>B8. Super-admin account (used once, not an env var for the app)</h3>
+<pre><code>BOOTSTRAP_ADMIN_NAME="Your Name"
+BOOTSTRAP_ADMIN_EMAIL=admin@yourdomain.com
+BOOTSTRAP_ADMIN_MOBILE=+919999999999
+BOOTSTRAP_ADMIN_PASSWORD=a-long-strong-password</code></pre>
+<p>These are read only by the bootstrap script (Part C). Remove them from your shell afterwards.</p>
+
+<h3>B9. Credentials summary checklist</h3>
+<table>
+<tr><th>#</th><th>Credential</th><th>From</th><th>Needed for</th></tr>
+<tr><td>1</td><td>DATABASE_URL (+ password)</td><td>Supabase</td><td>Everything</td></tr>
+<tr><td>2</td><td>SESSION_SECRET</td><td><code>openssl rand -base64 48</code></td><td>Login sessions</td></tr>
+<tr><td>3</td><td>NEXT_PUBLIC_APP_URL</td><td>Vercel domain</td><td>Links, OAuth, push</td></tr>
+<tr><td>4</td><td>RAZORPAY_KEY_ID / SECRET / WEBHOOK_SECRET</td><td>Razorpay</td><td>Online payments, prepay, refunds</td></tr>
+<tr><td>5</td><td>VAPID public / private / subject</td><td><code>web-push</code></td><td>Browser push</td></tr>
+<tr><td>6</td><td>GOOGLE_CLIENT_ID / SECRET / REDIRECT_URI</td><td>Google Cloud</td><td>Google login</td></tr>
+<tr><td>7</td><td>UPSTASH_REDIS_REST_URL / TOKEN</td><td>Upstash</td><td>Rate limiting (production)</td></tr>
+<tr><td>8</td><td>BOOTSTRAP_ADMIN_*</td><td>You choose</td><td>First admin</td></tr>
+<tr><td>9</td><td>MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID (+ DLT PE ID, sender ID, template)</td><td>MSG91 + DLT portal</td><td>Login OTP by SMS</td></tr>
+<tr><td>10</td><td>BREVO_API_KEY (or RESEND_API_KEY), EMAIL_FROM_ADDRESS, verified domain DNS</td><td>Brevo / Resend + your DNS</td><td>Verification and reset emails</td></tr>
+</table>
+
+<h2 class="pb">4. Part C — Run the project locally (database, migrations, seed)</h2>
+
+<h3>C1. Install and configure</h3>
+<pre><code>cd driver-setu
+npm install
+cp .env.example .env        # then edit .env with your values</code></pre>
+<p>Minimum <code>.env</code> for local development against Supabase:</p>
+<pre><code>DATABASE_URL="postgresql://postgres.&lt;ref&gt;:&lt;PASSWORD&gt;@aws-0-&lt;region&gt;.pooler.supabase.com:5432/postgres"
+DATABASE_SSL=no-verify
+SESSION_SECRET="&lt;output of: openssl rand -base64 48&gt;"
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+NEXT_PUBLIC_APP_NAME=DriverSetu
+APP_ENVIRONMENT=demo
+GOOGLE_OAUTH_PROVIDER=test
+OTP_PROVIDER=test          # switch to msg91 after Part B7
+EMAIL_PROVIDER=test        # switch to brevo or resend after Part B7b
+RATE_LIMIT_PROVIDER=memory</code></pre>
+
+<h3>C2. Generate the Prisma client</h3>
+<pre><code>npx prisma generate</code></pre>
+
+<h3>C3. Check the database is reachable</h3>
+<pre><code>npx prisma migrate status</code></pre>
+<p>On a fresh Supabase project this reports that migrations are pending — that confirms the connection works. A "can't reach database" error means a wrong host/password (see Troubleshooting).</p>
+
+<h3>C4. Apply ALL migrations</h3>
+<pre><code>npx prisma migrate deploy</code></pre>
+<p>This applies every folder in <code>prisma/migrations</code> in order (20 migration entries including the latest ones below) and creates all tables, constraints, the booking time-overlap protection and enums.</p>
+<table>
+<tr><th>Recent migrations you must have</th><th>Purpose</th></tr>
+<tr><td>20261130120000_add_push_subscriptions</td><td>Browser push subscriptions</td></tr>
+<tr><td>20261202090000_backfill_approved_driver_visibility</td><td>Approved drivers become discoverable</td></tr>
+<tr><td>20261202120000_payment_cash_audit_events</td><td>Cash payment audit trail</td></tr>
+<tr><td>20261202150000_customer_trip_pin_version</td><td>Customer trip PIN</td></tr>
+<tr><td>20261202180000_driver_earning_cash_collected</td><td>Cash trips in driver earnings</td></tr>
+<tr><td>20261207100000_booking_vehicle_and_payment_preference</td><td>Vehicle + payment choice on bookings</td></tr>
+<tr><td>20261207120000_booking_prepayment</td><td>Pay-at-booking (prepayment) and refunds</td></tr>
+<tr><td>20261210120000_driver_experience_required</td><td>Driver experience must be entered (no silent 0)</td></tr>
+<tr><td>20261210150000_user_terms_acceptance</td><td>Records Terms/Privacy acceptance at sign-up</td></tr>
+<tr><td>20261211100000_support_reschedule_expiry_prefs</td><td>Support tickets, rescheduling, expiry and notification preferences</td></tr>
+<tr><td>20261212100000_launch_features_tracking_chat_policy_storage</td><td>Live tracking, booking chat, cancellation/no-show policy, private file storage, cash-dues recovery (<b>newest — apply before deploying the matching code</b>)</td></tr>
+</table>
+<p>Confirm: <code>npx prisma migrate status</code> should say <b>"Database schema is up to date!"</b></p>
+<div class="warn"><b>Use <code>migrate deploy</code>, not <code>migrate dev</code>,</b> against Supabase. <code>migrate dev</code> can reset data and needs a shadow database. Never run <code>migrate reset</code> on production.</div>
+
+<h3>C5. Seed demo data</h3>
+<pre><code>npx prisma db seed</code></pre>
+<p>Creates demo pricing (₹299/hour base), platform commission (15%), the demo banner, and demo drivers (for example <code>+919000000101</code> Rajeshwar Kulkarni, Mumbai) with availability, so the customer search shows results. The seed is safe to re-run.</p>
+<div class="note"><b>Real launch:</b> skip the demo seed on a production database. You still need the pricing/commission rows — set them from the Admin → Pricing screen after creating the admin.</div>
+
+<h3>C6. Create the first super-admin</h3>
+<pre><code>BOOTSTRAP_ADMIN_NAME="Your Name" \
+BOOTSTRAP_ADMIN_EMAIL=admin@yourdomain.com \
+BOOTSTRAP_ADMIN_MOBILE=+919999999999 \
+BOOTSTRAP_ADMIN_PASSWORD='a-long-strong-password' \
+npx tsx scripts/bootstrap-super-admin.ts</code></pre>
+<p>The script refuses to run if a super-admin already exists. Log in with this account at <code>/en/login</code> (admin portal).</p>
+
+<h3>C7. Start the app</h3>
+<pre><code>npm run dev          # development at http://localhost:3000
+# or a production-like run:
+npm run build && npm run start</code></pre>
+<p>Check <code>http://localhost:3000/api/health</code> — it returns <code>{"status":"ok", ... "database": {"ok": true}}</code> when the database connection works.</p>
+
+<h3>C8. Full verification (optional but recommended)</h3>
+<pre><code>npm run verify            # Prisma validate, typecheck, lint, tests, build, Playwright, audit
+npm run verify -- --fast  # skips build and browser tests
+npm run check:razorpay    # confirms Razorpay keys work</code></pre>
+<p>Results are written to <code>verify-report/REPORT.md</code>. Integration tests need a database; point them at a <b>separate</b> test database, never your production data.</p>
+
+<h3>C9. Useful database commands</h3>
+<table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>npx prisma studio</code></td><td>Browse/edit data in a browser UI (local use only).</td></tr>
+<tr><td><code>npx prisma migrate status</code></td><td>Shows applied vs pending migrations.</td></tr>
+<tr><td><code>npx prisma validate</code></td><td>Checks schema syntax.</td></tr>
+<tr><td><code>npm run db:deploy</code></td><td>Same as <code>prisma migrate deploy</code>.</td></tr>
+<tr><td><code>npm run db:seed</code></td><td>Same as <code>prisma db seed</code>.</td></tr>
+</table>
+
+<h2 class="pb">5. Part D — Deploy to Vercel</h2>
+
+<h3>D1. Push the code to GitHub</h3>
+<pre><code>git init                      # if this folder is not a repository yet
+git add .
+git commit -m "DriverSetu"
+git branch -M main
+git remote add origin https://github.com/&lt;you&gt;/driver-setu.git
+git push -u origin main</code></pre>
+<p>Make sure <code>.env</code> is NOT committed (it is in <code>.gitignore</code>).</p>
+
+<h3>D2. Prepare the production database FIRST</h3>
+<p>Run Part C steps C2–C4 (and C6) against the Supabase project, from your laptop, using the <b>session pooler</b> URL. Migrations are deliberately run by you, not inside the Vercel build, so a failed build can never half-migrate your database.</p>
+
+<h3>D3. Import into Vercel</h3>
+<ol>
+  <li>Vercel dashboard → <b>Add New… → Project</b> → import the GitHub repository.</li>
+  <li>Framework preset: <b>Next.js</b> (auto-detected).</li>
+  <li><b>Build Command:</b> override with <code>npx prisma generate &amp;&amp; npm run build</code></li>
+  <li>Install command: default (<code>npm install</code>). Output: default.</li>
+  <li>Region: choose one close to the Supabase region (Mumbai <code>bom1</code> for ap-south-1) under <b>Settings → Functions → Region</b>.</li>
+</ol>
+
+<h3>D4. Add Environment Variables</h3>
+<p><b>Settings → Environment Variables</b> (apply to <b>Production</b>, and Preview if you use it). Add:</p>
+<table>
+<tr><th>Name</th><th>Value for Vercel</th></tr>
+<tr><td>DATABASE_URL</td><td><b>Transaction pooler</b> string, port <b>6543</b></td></tr>
+<tr><td>DATABASE_SSL</td><td>no-verify</td></tr>
+<tr><td>SESSION_SECRET</td><td>new random value (not your local one)</td></tr>
+<tr><td>NEXT_PUBLIC_APP_URL</td><td>https://&lt;your-vercel-domain&gt; (add after you know it; redeploy after setting)</td></tr>
+<tr><td>NEXT_PUBLIC_APP_NAME</td><td>DriverSetu</td></tr>
+<tr><td>APP_ENVIRONMENT</td><td>demo (or production for a commercial launch)</td></tr>
+<tr><td>OTP_PROVIDER, MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID, MSG91_OTP_VARIABLE</td><td>msg91 + values from B7</td></tr>
+<tr><td>EMAIL_PROVIDER, BREVO_API_KEY or RESEND_API_KEY, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME</td><td>brevo|resend + values from B7b</td></tr>
+<tr><td>RATE_LIMIT_PROVIDER (+ Upstash URL, token)</td><td>memory for demo; redis for production</td></tr>
+<tr><td>RAZORPAY_MODE, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PAYMENT_PROVIDER</td><td>From B2</td></tr>
+<tr><td>VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT</td><td>From B3</td></tr>
+<tr><td>GOOGLE_OAUTH_PROVIDER, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI</td><td>From B4 (or <code>test</code> for demo)</td></tr>
+<tr><td>NEXT_PUBLIC_SUPPORT_EMAIL</td><td>optional</td></tr>
+</table>
+<p>Variables beginning with <code>NEXT_PUBLIC_</code> are baked into the build — after changing one, <b>redeploy</b>.</p>
+
+<h3>D5. Deploy</h3>
+<p>Click <b>Deploy</b>. On success note the URL (<code>https://&lt;project&gt;.vercel.app</code>), put it into <code>NEXT_PUBLIC_APP_URL</code> and <code>GOOGLE_REDIRECT_URI</code>, then <b>Deployments → ⋯ → Redeploy</b>.</p>
+<p>CLI alternative:</p>
+<pre><code>npm i -g vercel
+vercel login
+vercel link
+vercel --prod</code></pre>
+
+<div class="warn"><b>Hobby vs Pro:</b> Vercel's free Hobby plan is for personal, non-commercial use. A marketplace that takes payments must run on <b>Vercel Pro</b>. Use Hobby only for demo/evaluation.</div>
+
+<h2>6. Part E — After the first deploy</h2>
+<ol>
+  <li><b>Health:</b> open <code>https://&lt;your-domain&gt;/api/health</code> → must show <code>"status":"ok"</code> and database <code>ok: true</code>. If it shows 503, the database URL/SSL is wrong (Part G).</li>
+  <li><b>Razorpay webhook:</b> create it in the Razorpay dashboard with URL <code>https://&lt;your-domain&gt;/api/webhooks/razorpay</code> (not any other path), the same secret as <code>RAZORPAY_WEBHOOK_SECRET</code>, and events <code>payment.captured</code>, <code>payment.failed</code> and refund events. The webhook is what completes a prepayment if the customer closes the browser mid-payment.</li>
+  <li><b>Google redirect URI</b> must exactly match the deployed callback URL.</li>
+  <li><b>Smoke test</b> (test mode):
+    <ul>
+      <li>Register a customer <b>with an email</b> → open the verification email and click the link → add a vehicle → find a driver → book (Online or Cash).</li>
+      <li>Register a driver → submit KYC → approve it from the admin portal → go online → accept the request.</li>
+      <li>Customer reads the trip PIN to the driver → driver starts the trip → completes it → pay (online test payment or cash) → driver Earnings shows the net amount.</li>
+      <li>With Razorpay test keys: book with <b>Online</b>, pay at booking; decline as driver and confirm the refund appears in Razorpay's dashboard.</li>
+    </ul>
+  </li>
+  <li><b>Prepayment expiry:</b> unpaid prepaid bookings expire after 30 minutes, currently only when the customer opens their bookings list. A Vercel Cron job for this is a recommended later addition.</li>
+</ol>
+
+<h2 class="pb">7. Part F — How the app works</h2>
+<p>DriverSetu connects <b>customers</b> who need a professional driver for their own vehicle with <b>verified drivers</b>. There are three portals (<code>/en/customer</code>, <code>/en/driver</code>, <code>/en/admin</code>) and a public site (home, find drivers, driver profile, fare calculator, help). The interface is available in 11 languages including right-to-left Urdu.</p>
+
+<h3>F1. Customer flow</h3>
+<div class="flow"><ol>
+  <li><b>Register / log in</b> (phone + password, or Google). A short onboarding collects preferences.</li>
+  <li><b>Add a vehicle</b> (make/model/registration/transmission) and optional saved locations.</li>
+  <li><b>Find a driver</b> from the home search or <i>Find Drivers</i>: filter by city, transmission, rating; sort; open a driver profile (experience, languages, rating from all published reviews).</li>
+  <li><b>Book</b> — a 3-step wizard: (1) trip details: pickup, start time, package (hourly, half-day = 4 h, full-day = 8 h), vehicle, notes and payment preference; (2) review with the estimated fare (hourly rate × hours); (3) confirmation with a booking ID.</li>
+  <li><b>Payment choice at booking.</b> <i>Cash:</i> nothing is charged; the request goes straight to the driver. <i>Online</i> (only when Razorpay is configured): the <b>full fare is paid up front</b> through Razorpay; the driver cannot see or accept the request until the payment is captured; unpaid requests expire after 30 minutes.</li>
+  <li><b>Driver accepts</b> → the customer is notified (in-app and push). The customer can cancel for free; a paid booking is <b>refunded in full</b> on cancel or if the driver rejects.</li>
+  <li><b>Trip day:</b> the customer shares a fixed <b>trip PIN</b> with the driver. The driver enters it to <b>start</b> the trip; status moves Accepted → En route → Arrived → In progress → Completed. A booking can never overlap another for the same driver (database-level protection).</li>
+  <li><b>Pay after trip</b> (if not prepaid): online via Razorpay, or cash handed to the driver.</li>
+  <li><b>Review</b> the driver, or open a <b>dispute</b> for admin resolution. <b>Help &amp; Support</b> and a branded footer are available everywhere.</li>
+</ol></div>
+
+<h3>F2. Driver flow</h3>
+<div class="flow"><ol>
+  <li><b>Register</b> as a driver and complete the profile and <b>KYC</b> (identity, licence, etc.; documents are recorded as metadata today).</li>
+  <li><b>Admin reviews KYC.</b> Only <b>approved</b> drivers become eligible and visible in customer search.</li>
+  <li><b>Set availability</b> (online/offline, working days/hours, city).</li>
+  <li><b>Receive requests</b> (push + in-app). For prepaid bookings the request appears only after payment. The card shows the customer's vehicle and preferred payment method. <b>Accept</b> or <b>decline</b>.</li>
+  <li><b>Run the trip:</b> en route → arrived → enter the customer's PIN to start → complete the trip.</li>
+  <li><b>Get paid:</b> online payments flow through the platform; for cash the driver confirms "cash received" on the trip.</li>
+  <li><b>Earnings</b> page shows each trip's gross fare, platform commission and driver net (online = pending/settled; cash = "Cash collected" with commission due). <b>Payouts</b> page shows the pending balance and history.</li>
+</ol></div>
+
+<h3>F3. Admin flow</h3>
+<div class="flow"><ol>
+  <li><b>KYC review:</b> approve/reject driver applications (approval makes the driver eligible).</li>
+  <li><b>Pricing:</b> city hourly base rate and platform commission (basis points) — stored as settings, changes are audited.</li>
+  <li><b>Offers/coupons:</b> create and manage promotional offers.</li>
+  <li><b>Disputes:</b> review customer/driver disputes and record a resolution.</li>
+  <li><b>Roles &amp; audit log:</b> manage admin roles (RBAC) and review who did what.</li>
+  <li><b>Dashboard / monitoring:</b> counts of bookings, drivers, revenue-related summaries.</li>
+</ol></div>
+
+<h3>F4. Money flow (how the amounts are calculated)</h3>
+<table>
+<tr><th>Step</th><th>What happens</th></tr>
+<tr><td>Fare</td><td>Hourly base rate × booked hours (all in integer <b>paise</b>, so no rounding drift). The booking screen and the payment step use the same formula.</td></tr>
+<tr><td>Commission</td><td>Platform commission (default 15% = 1500 bps) is taken from the gross fare: <code>commission = floor(gross × bps / 10000)</code>; <code>driver net = gross − commission</code>.</td></tr>
+<tr><td>Online payment</td><td>Razorpay order → customer pays → signature verified (and the webhook confirms) → payment recorded → a driver <b>earning ledger entry</b> is written with status <i>Pending settlement</i>.</td></tr>
+<tr><td>Prepaid booking</td><td>Paid at booking and held as a <i>booking prepayment</i>. When the trip completes it becomes the trip's payment and the driver's earning is recorded <b>then</b> (never at booking time). On reject/cancel → full refund through Razorpay (retried automatically if a refund call fails).</td></tr>
+<tr><td>Cash payment</td><td>Driver confirms cash received → ledger entry with status <i>Cash collected</i>; the platform commission is shown as <b>due</b>. It is never added to "pending settlement" (the driver already holds the cash).</td></tr>
+<tr><td>Payouts</td><td>Pending balance and history are tracked; actual <b>bank transfers are manual</b> — there is no automated payout provider yet.</td></tr>
+</table>
+
+<h3>F5. Architecture in one paragraph</h3>
+<p>Next.js 16 (App Router) serves pages and API routes (<code>/api/bookings</code>, <code>/api/payments</code>, <code>/api/webhooks/razorpay</code>, <code>/api/push</code>, <code>/api/health</code>, …). Business logic is organized as modules (<code>booking</code>, <code>payment</code>, <code>driver</code>, <code>discovery</code>, <code>support</code>, …) with domain / application / infrastructure layers. Data lives in PostgreSQL (Supabase) accessed through Prisma 7 with the <code>pg</code> driver adapter; booking conflicts use a PostgreSQL exclusion constraint and serializable transactions with retry. Sessions are signed cookies; state-changing requests check same-origin (CSRF) and role permissions. Translations come from <code>messages/&lt;locale&gt;.json</code> via next-intl. A service worker handles push and the installable (PWA) experience.</p>
+
+<h3>F6. Service area — Jabalpur, Madhya Pradesh only</h3>
+<p>For launch the app serves <b>Jabalpur, Madhya Pradesh</b> only. This is enforced on the server, not just in the screens:</p>
+<ul>
+  <li><b>Customers:</b> saved locations must be in Jabalpur, state Madhya Pradesh, and any PIN code must start with 482 or 483. Bookings with a pickup outside Jabalpur are rejected. City/state fields are fixed (read-only) in the forms.</li>
+  <li><b>Drivers:</b> the profile city must be Jabalpur; service localities are areas inside Jabalpur (e.g. Napier Town, Vijay Nagar, Wright Town, Civil Lines).</li>
+  <li><b>Search:</b> only Jabalpur drivers appear, whatever city is passed in the URL.</li>
+  <li><b>Demo data:</b> the seed creates two demo drivers in Napier Town and Vijay Nagar, Jabalpur. The landing-page sample cards and testimonials now say Jabalpur.</li>
+  <li><b>Expanding later:</b> everything goes through one file, <code>src/config/service-area.ts</code> (city, state, PIN prefixes and the validators). Turning it into a list of cities (or a database table) is the single change point, plus choosing per-city pricing.</li>
+</ul>
+<div class="note">Existing records created before this change (e.g. test drivers or locations in other cities) are not deleted; drivers outside Jabalpur simply stop appearing in search, and old saved locations outside Jabalpur cannot be used for new bookings. On a fresh Supabase database this does not matter.</div>
+
+<h2 class="pb">8. Part G — Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Cause / fix</th></tr>
+<tr><td><code>Can't reach database server</code> / timeout on migrate</td><td>Wrong host/port, or using the IPv6-only "direct" string. Use the <b>session pooler</b> (5432) string from the dashboard.</td></tr>
+<tr><td><code>password authentication failed</code></td><td>Wrong password, or special characters not URL-encoded. Reset the database password in Supabase and re-encode it. User must be <code>postgres.&lt;project-ref&gt;</code> on poolers.</td></tr>
+<tr><td><code>self-signed certificate in certificate chain</code></td><td>Set <code>DATABASE_SSL=no-verify</code> (or use <code>verify</code> with <code>DATABASE_SSL_CA</code>).</td></tr>
+<tr><td>Migration hangs or "advisory lock" error</td><td>You used the transaction pooler (6543) for migrations. Use 5432.</td></tr>
+<tr><td>Prepared-statement errors at runtime on Vercel</td><td>Transaction pooler quirk. Switch Vercel's <code>DATABASE_URL</code> to the session pooler (5432) and keep the pool small, or ask Supabase support about the pooler mode.</td></tr>
+<tr><td><code>Invalid environment configuration: …</code> at startup/build</td><td>The message names the variable. Common: <code>SESSION_SECRET</code> shorter than 32 chars; key mode ≠ <code>RAZORPAY_MODE</code>; live keys without <code>APP_ENVIRONMENT=production</code>; <code>RATE_LIMIT_PROVIDER=memory</code> with <code>APP_ENVIRONMENT=production</code>.</td></tr>
+<tr><td>Build fails on <code>DATABASE_URL</code></td><td>Env var not added to Vercel for the build environment (Production/Preview).</td></tr>
+<tr><td>Build can't fetch Google Fonts</td><td>Network restriction on the build machine; Vercel's builders can reach Google Fonts normally.</td></tr>
+<tr><td>Prisma: "type/relation already exists"</td><td>Database was partly set up by hand. On a throw-away/empty database run <code>npx prisma migrate reset</code> (this ERASES data); otherwise ask before baselining.</td></tr>
+<tr><td>Google login error <code>redirect_uri_mismatch</code></td><td>The redirect URI in Google Cloud must exactly equal <code>GOOGLE_REDIRECT_URI</code>.</td></tr>
+<tr><td>Prepay paid but booking not updating</td><td>The Razorpay webhook is missing or the secret mismatches. Check the webhook's delivery log in the Razorpay dashboard.</td></tr>
+<tr><td>No drivers in search</td><td>Run the seed (C5), or approve a driver's KYC and set availability.</td></tr>
+<tr><td><code>FAIL SMS: MSG91 SMS failed …</code></td><td>Read the reason after the colon: unapproved DLT template, wrong template ID or auth key, template variable name not matching <code>MSG91_OTP_VARIABLE</code>, number format, or no credits.</td></tr>
+<tr><td>User never receives the OTP but the app says "sent"</td><td>The app hides delivery failures from users on purpose. Check Vercel logs for "OTP SMS delivery failed". Also check the number is a valid Indian mobile and DND/DLT rules are satisfied.</td></tr>
+<tr><td><code>FAIL EMAIL: Brevo email failed (HTTP 401/400)</code></td><td>Wrong API key, or <code>EMAIL_FROM_ADDRESS</code> is not a verified sender/domain.</td></tr>
+<tr><td>Emails land in spam</td><td>Finish SPF, DKIM and DMARC DNS records for your sending domain; use a real domain, not Gmail.</td></tr>
+<tr><td>Email links point to localhost</td><td><code>NEXT_PUBLIC_APP_URL</code> is wrong in Vercel — set it to your https URL and redeploy.</td></tr>
+<tr><td>Everyone got logged out</td><td><code>SESSION_SECRET</code> changed.</td></tr>
+</table>
+
+<h2>9. Part H — What is NOT production-ready yet</h2>
+<div class="warn">
+<ul>
+  <li><b>SMS and email</b> adapters (MSG91, Brevo, Resend) are built and unit-tested against mocked HTTP responses, but <b>I could not send a real SMS or email from my environment</b>. Run <code>npm run check:delivery</code> with your real credentials (B7) and confirm PASS before relying on them. SMS also needs your DLT approvals first.</li>
+  <li><b>KYC documents:</b> with <code>STORAGE_PROVIDER=supabase-private</code> (Part I) files go to a private Supabase bucket; without it they are metadata only. Prove it with <code>npm run check:storage</code> on your real project.</li>
+  <li><b>Rate limiter</b> must be Upstash Redis for commercial production (the app refuses the in-memory limiter there).</li>
+  <li><b>Vercel Hobby</b> is non-commercial — use Pro for a paid launch.</li>
+  <li><b>Driver payouts</b> are tracked, not automated. Tax (GST/TDS) rules and how cash-trip commission is recovered are <b>open business decisions</b> (OBD-03, OBD-10 and others) — the app does not invent them.</li>
+  <li><b>Prepaid bookings:</b> coupons are not supported on them; a driver who never answers a paid request leaves it open (the customer can cancel for a full refund); no-show and mid-trip refund rules are not defined.</li>
+  <li><b>Translations</b> in 10 non-English languages are machine drafts and need native-speaker review (payment, KYC, legal wording especially).</li>
+  <li><b>Last full verification:</b> unit tests, type-check and lint pass in development; the database integration tests, browser (Playwright) tests and a full production build have <b>not</b> been confirmed in the environment where this guide was written — run <code>npm run verify</code> on your machine and read <code>verify-report/REPORT.md</code> before launch.</li>
+  <li><code>npm audit</code> reports high-severity findings in the Prisma toolchain with no fix available yet.</li>
+</ul>
+</div>
+
+<h2 class="pb">10. Part I — Launch features &amp; extra credentials</h2>
+<p>These are the settings added for the launch release. Everything marked <span class="tag req">NEW</span> is a Vercel variable you have not set before. The same checklist, with the webhook behaviour table and the rollback plan, is in <code>docs/GO_LIVE_CHECKLIST.md</code>.</p>
+<div class="warn"><b>Honest status:</b> the code for live payments, refunds, SMS, email and Supabase Storage is tested against <b>mocked</b> responses only. It has never been run against the real services by the people who built it. Steps I5 and I6 below are how you prove it works. Do not announce the launch before they pass.</div>
+
+<h3>I1. New environment variables <span class="tag req">NEW</span></h3>
+<table>
+<tr><th>Variable</th><th>Value / how to get it</th></tr>
+<tr><td><code>STORAGE_PROVIDER</code></td><td><code>supabase-private</code> — KYC files go to a private Supabase bucket (serverless hosting cannot keep files on disk).</td></tr>
+<tr><td><code>SUPABASE_URL</code></td><td>Supabase → Project Settings → API → <b>Project URL</b> (<code>https://xxxx.supabase.co</code>).</td></tr>
+<tr><td><code>SUPABASE_SERVICE_ROLE_KEY</code></td><td>Same page → API keys → <b>service_role</b> (the secret one, not <code>anon</code>). Server-only; it bypasses all access rules. Never put it in a <code>NEXT_PUBLIC_*</code> variable.</td></tr>
+<tr><td><code>SUPABASE_STORAGE_BUCKET</code></td><td><code>kyc-documents</code> (default). Create it: Supabase → <b>Storage → New bucket</b> → name <code>kyc-documents</code> → leave <b>Public bucket OFF</b>. Documents are opened only through short-lived signed links, by admins.</td></tr>
+<tr><td><code>CRON_SECRET</code></td><td>16+ random characters: <code>openssl rand -hex 24</code>. Without it the cron endpoints answer 503.</td></tr>
+<tr><td><code>ETA_AVG_SPEED_KMPH</code></td><td><code>25</code> — average city speed for the <i>approximate</i> driver ETA (straight-line distance &times; 1.3 &divide; this speed). Allowed 5–80.</td></tr>
+<tr><td><code>NEXT_PUBLIC_MAP_TILE_URL</code></td><td>Optional. Default is OpenStreetMap (<code>https://tile.openstreetmap.org/{z}/{x}/{y}.png</code>), no key needed, but its public servers are for light use — for heavy traffic use a hosted tile provider's URL template.</td></tr>
+</table>
+
+<h3>I2. Razorpay live (going from test to real money)</h3>
+<ol>
+  <li>Razorpay Dashboard → complete <b>Account Activation / KYC</b> (PAN, bank account, business proof, website). Live keys unlock after approval.</li>
+  <li>Switch to <b>Live Mode</b> → <b>Account &amp; Settings → API Keys → Generate Live Key</b>. Key Id starts <code>rzp_live_</code>; the secret is shown once.</li>
+  <li>Set <code>RAZORPAY_MODE=live</code>, <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, <code>APP_ENVIRONMENT=production</code>. The app refuses a test key in live mode, a live key in test mode, and live keys outside production.</li>
+  <li>After the first production deploy: <b>Settings → Webhooks → Add New Webhook</b> — URL <code>https://&lt;domain&gt;/api/webhooks/razorpay</code>, a long random secret (same value in <code>RAZORPAY_WEBHOOK_SECRET</code>), and tick exactly these events: <code>payment.captured</code>, <code>payment.failed</code>, <code>refund.processed</code>, <code>refund.failed</code>, <code>refund.created</code>.</li>
+</ol>
+<div class="note"><b>Webhook answers:</b> bad signature &rarr; 401. Duplicates, unknown events/orders &rarr; 200. Amount mismatch &rarr; 200 with <b>no change</b> and an error log <code>razorpay_webhook_amount_mismatch</code>. A refund result that arrives before the app has saved its own refund row &rarr; <b>503</b>, so Razorpay retries (up to about 24 hours). A payment received for a booking that is already closed or expired is refunded automatically.</div>
+
+<h3>I3. SMS (MSG91) and email (Brevo or Resend)</h3>
+<ul>
+  <li><b>MSG91:</b> complete DLT registration (Principal Entity, 6-letter Sender ID, OTP template using <code>{#var#}</code>), link it in MSG91, create a Flow template, copy <b>Template ID</b> → <code>MSG91_OTP_TEMPLATE_ID</code>, <b>Authkey</b> → <code>MSG91_AUTH_KEY</code>, add credit, set <code>OTP_PROVIDER=msg91</code>. Approval takes 1–7 days.</li>
+  <li><b>Email:</b> create an API key (Brevo: SMTP &amp; API; Resend: API Keys), verify your sending domain, add the DNS records at your registrar: <b>SPF</b> (one TXT record only — merge, don't duplicate), <b>DKIM</b> (as shown), <b>DMARC</b> (<code>v=DMARC1; p=none; rua=mailto:dmarc@&lt;domain&gt;</code>, tighten later). <code>EMAIL_FROM_ADDRESS</code> must be on the verified domain.</li>
+  <li><b>Upstash:</b> create a Redis database near Mumbai, copy REST URL and token, set <code>RATE_LIMIT_PROVIDER=redis</code>.</li>
+</ul>
+
+<h3>I4. Scheduled jobs (cron)</h3>
+<p><code>vercel.json</code> contains two jobs; Vercel sends <code>Authorization: Bearer &lt;CRON_SECRET&gt;</code> automatically:</p>
+<table>
+<tr><th>Path</th><th>Schedule</th><th>What it does</th></tr>
+<tr><td><code>/api/cron/document-expiry</code></td><td>daily 20:30 UTC</td><td>Expires driver documents</td></tr>
+<tr><td><code>/api/cron/booking-expiry</code></td><td>every 15 minutes</td><td>Refunds and closes unanswered paid requests (2 h without an answer, or 1 h before start, whichever is earlier); expires unpaid prepaid requests</td></tr>
+</table>
+<div class="warn"><b>Vercel Hobby only allows daily cron jobs.</b> The every-15-minutes job needs <b>Vercel Pro</b>, or remove it from <code>vercel.json</code> and call it from cron-job.org every 15 minutes: GET <code>https://&lt;domain&gt;/api/cron/booking-expiry</code> with header <code>Authorization: Bearer &lt;CRON_SECRET&gt;</code>. Expiry also happens lazily when booking lists load.</div>
+
+<h3>I5. Run the readiness checks</h3>
+<pre><code>vercel env pull .env.production.local --environment=production
+set -a; source .env.production.local; set +a
+npm run check:production -- --network   # PASS/WARN/FAIL per item; exits non-zero on any FAIL
+npm run check:storage                    # upload / read / delete a test file in the private bucket
+npm run check:delivery -- --sms +91XXXXXXXXXX
+npm run check:delivery -- --email you@example.com
+npm run check:razorpay                   # TEST mode only</code></pre>
+<p>Migrations, in order, from your computer with the session-pooler string: <code>npx prisma migrate status</code> then <code>npx prisma migrate deploy</code>, ending with <code>20261212100000_launch_features_tracking_chat_policy_storage</code>. Apply it <b>before</b> the new code goes live. After deploy, any admin can open <code>/admin/system-status</code> to see which providers are Live and which are still in test mode.</p>
+
+<h3>I6. Real-money smoke test (about Rs. 1) and rollback</h3>
+<pre><code>npm run smoke:live-payment -- create            # prints a Rs.1 payment link; pay it
+npm run smoke:live-payment -- status plink_XXXX # shows pay_XXXX
+npm run smoke:live-payment -- refund pay_XXXX   # refunds it</code></pre>
+<p>In Razorpay → Webhooks → Logs you should see <code>payment.captured</code>, <code>refund.created</code>, <code>refund.processed</code> answered <b>200</b>.</p>
+<div class="note"><b>Rollback:</b> bad code → Vercel → Deployments → <b>Promote to Production</b> on the last good deployment (the new migration only adds columns, so old code keeps working). Never run <code>migrate reset</code> on production; take a Supabase backup before every migration. Leaked secret → rotate at the provider, update Vercel, redeploy.</div>
+
+<h2>11. One-page command cheat sheet</h2>
+<pre><code># 1. Install
+npm install
+# 2. Configure
+cp .env.example .env   # fill values from Part B
+# 3. Database
+npx prisma generate
+npx prisma migrate status
+npx prisma migrate deploy
+npx prisma db seed                      # demo data (skip on real production)
+BOOTSTRAP_ADMIN_NAME=... BOOTSTRAP_ADMIN_EMAIL=... BOOTSTRAP_ADMIN_MOBILE=... \
+BOOTSTRAP_ADMIN_PASSWORD=... npx tsx scripts/bootstrap-super-admin.ts
+# 4. Run / check
+npm run dev
+curl http://localhost:3000/api/health
+npm run check:razorpay
+npm run check:delivery -- --sms +91XXXXXXXXXX --email you@example.com
+npm run check:production -- --network   # go-live readiness (production env loaded)
+npm run check:storage
+npm run verify
+# 5. Deploy
+git push origin main        # Vercel builds with: npx prisma generate &amp;&amp; npm run build</code></pre>
+
+</body>
+</html>

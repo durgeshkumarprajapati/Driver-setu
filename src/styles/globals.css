@@ -1,0 +1,230 @@
+@import 'tailwindcss' source(none);
+/* Scan only the app source for class names (not dotfiles, tooling folders or build output). */
+@source "../";
+
+@theme inline {
+  --color-midnight-navy: #102746;
+  --color-champagne-gold: #d9b978;
+  --color-ivory: #f7f5f0;
+  --color-slate-charcoal: #263445;
+  --color-muted-grey: #8993a1;
+  --color-surface-white: #ffffff;
+
+  --color-primary: #102746;
+  --color-primary-foreground: #ffffff;
+  --color-primary-container: #ecf1ff;
+
+  --color-accent: #d9b978;
+  --color-accent-foreground: #102746;
+  --color-accent-container: #ffefd4;
+
+  --color-background: #f7f5f0;
+  --color-foreground: #263445;
+  --color-card: #ffffff;
+  --color-card-foreground: #263445;
+  --color-muted: #f0ede6;
+  --color-muted-foreground: #515f72;
+  --color-border: #e0e2eb;
+  --color-input: #e0e2eb;
+  --color-ring: #102746;
+
+  --color-success: #21865b;
+  --color-success-foreground: #ffffff;
+  --color-success-container: #bfffd9;
+  --color-destructive: #d9534f;
+  --color-destructive-foreground: #ffffff;
+  --color-destructive-container: #ffedeb;
+
+  --font-sans: var(--font-inter), 'Noto Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-redhat-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+  }
+
+  /* Accessible focus ring using DriverSetu Midnight Navy + Gold contrast */
+  :focus-visible {
+    outline: 2px solid var(--color-midnight-navy);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Decorative moving car (RoadCar) ───────────────────────────────────────────────────────── */
+.road-scene {
+  --road-line: color-mix(in oklab, var(--foreground, #0b1f44) 18%, transparent);
+  --road-dash: color-mix(in oklab, var(--foreground, #0b1f44) 30%, transparent);
+  --car-body: #0b1f44;
+  --car-glass: #cfe0ff;
+  --car-accent: #d4a017;
+  container-type: inline-size;
+  position: relative;
+  height: 56px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.road-scene[data-tone='onDark'] {
+  --road-line: rgb(255 255 255 / 0.22);
+  --road-dash: rgb(255 255 255 / 0.4);
+  --car-body: #d4a017;
+  --car-glass: #0b1f44;
+  --car-accent: #ffffff;
+}
+.road-scene__road {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 6px;
+  border-top: 1px solid var(--road-line);
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--road-dash) 0 22px,
+    transparent 22px 44px
+  );
+  background-size: 44px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 3px;
+  animation: road-dashes 0.9s linear infinite;
+}
+.road-scene__car {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 120px;
+  height: 44px;
+  animation: road-drive 16s linear infinite;
+  will-change: transform;
+}
+.road-scene__car svg {
+  display: block;
+}
+.road-car__body {
+  animation: road-bob 0.45s ease-in-out infinite alternate;
+}
+.road-car__shell {
+  fill: var(--car-body);
+}
+.road-car__glass {
+  fill: var(--car-glass);
+}
+.road-car__stripe {
+  stroke: var(--car-accent);
+  stroke-width: 1.6;
+  fill: none;
+}
+.road-car__light {
+  fill: #fff7cc;
+}
+.road-car__tail {
+  fill: #d93025;
+}
+.road-car__tyre {
+  fill: #111827;
+}
+.road-car__hub {
+  fill: #cbd5e1;
+}
+.road-car__spoke {
+  stroke: #475569;
+  stroke-width: 1.2;
+  fill: none;
+}
+.road-car__wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: road-spin 0.5s linear infinite;
+}
+@keyframes road-drive {
+  from {
+    transform: translateX(-140px);
+  }
+  to {
+    transform: translateX(calc(100cqw + 20px));
+  }
+}
+@keyframes road-drive-rtl {
+  from {
+    transform: translateX(140px) scaleX(-1);
+  }
+  to {
+    transform: translateX(calc(-100cqw - 20px)) scaleX(-1);
+  }
+}
+@keyframes road-dashes {
+  to {
+    background-position: -44px 3px;
+  }
+}
+@keyframes road-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes road-bob {
+  to {
+    transform: translateY(-1px);
+  }
+}
+/* Right-to-left languages (Urdu): the car drives the other way. */
+[dir='rtl'] .road-scene__car {
+  left: auto;
+  right: 0;
+  animation-name: road-drive-rtl;
+}
+[dir='rtl'] .road-scene__road {
+  animation-direction: reverse;
+}
+/* Phones: slightly smaller and calmer. */
+@media (max-width: 640px) {
+  .road-scene {
+    height: 46px;
+  }
+  .road-scene__car {
+    transform-origin: left bottom;
+    scale: 0.8;
+    animation-duration: 20s;
+  }
+  [dir='rtl'] .road-scene__car {
+    transform-origin: right bottom;
+  }
+}
+/* Respect "reduce motion": the car parks in the middle and nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .road-scene__car,
+  .road-scene__road,
+  .road-car__body,
+  .road-car__wheel {
+    animation: none !important;
+  }
+  .road-scene__car {
+    left: calc(50% - 60px);
+    right: auto;
+  }
+  [dir='rtl'] .road-scene__car {
+    transform: scaleX(-1);
+  }
+}
