@@ -17,12 +17,18 @@ async function main() {
     console.info('SUPABASE_SERVICE_ROLE_KEY set:', Boolean(env.SUPABASE_SERVICE_ROLE_KEY));
   }
 
-  const key = `healthcheck/${randomUUID()}.txt`;
-  const payload = new TextEncoder().encode(`driversetu storage check ${new Date().toISOString()}`);
+  // A real 1x1 PNG: the KYC bucket only accepts JPEG, PNG and PDF, so a text file would be rejected.
+  const key = `healthcheck/${randomUUID()}.png`;
+  const payload = new Uint8Array(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+      'base64'
+    )
+  );
   let uploaded = false;
   try {
     const storage = createPrivateFileStorage(env);
-    await storage.put(key, payload, 'text/plain');
+    await storage.put(key, payload, 'image/png');
     uploaded = true;
     const back = await storage.get(key);
     if (Buffer.compare(Buffer.from(back.bytes), Buffer.from(payload)) !== 0) {
