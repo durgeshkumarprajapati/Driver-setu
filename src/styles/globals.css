@@ -228,3 +228,22 @@
     transform: scaleX(-1);
   }
 }
+
+/* Indeterminate bar for route loading states (src/components/common/page-loading.tsx). */
+@keyframes page-loading-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.page-loading__bar {
+  animation: page-loading-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-loading__bar {
+    animation: none;
+    width: 100%;
+  }
+}
