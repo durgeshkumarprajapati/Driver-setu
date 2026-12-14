@@ -29,6 +29,11 @@ export async function GET() {
     );
   } catch (err) {
     logger.error('Health check failed', { error: err });
+    // Configuration errors only name the offending variable (never its value), so they are safe to
+    // show and tell the operator exactly what to fix in the hosting dashboard.
+    if (err instanceof Error && err.message.startsWith('Invalid environment configuration')) {
+      return NextResponse.json({ status: 'misconfigured', problem: err.message }, { status: 503 });
+    }
     const mapped = toErrorResponse(err);
     return NextResponse.json(mapped.body, { status: mapped.status });
   }

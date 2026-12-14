@@ -6,7 +6,13 @@ import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-export default function LocaleError({ reset }: { error: Error; reset: () => void }) {
+export default function LocaleError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
   const t = useTranslations('errors');
 
   // The error object is intentionally not rendered: it may contain internal details.
@@ -17,6 +23,11 @@ export default function LocaleError({ reset }: { error: Error; reset: () => void
           <TriangleAlert className="mx-auto h-10 w-10 text-destructive" aria-hidden="true" />
           <CardTitle>{t('errorTitle')}</CardTitle>
           <CardDescription>{t('errorDescription')}</CardDescription>
+          {error.digest ? (
+            <p className="text-xs text-muted-foreground tabular-nums" data-testid="error-digest">
+              Ref: {error.digest}
+            </p>
+          ) : null}
         </CardHeader>
         <CardContent className="flex flex-wrap justify-center gap-3">
           <Button onClick={() => reset()}>{t('retry')}</Button>
