@@ -267,7 +267,6 @@ describe('supabase-private provider (mocked fetch)', () => {
     const s = make();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })));
     await expect(s.get('kyc/p/a.png')).rejects.toMatchObject({ storageCode: 'NOT_FOUND' });
-    expect(await s.exists('kyc/p/a.png')).toBe(false);
 
     vi.stubGlobal(
       'fetch',
@@ -306,9 +305,28 @@ describe('supabase-private provider (mocked fetch)', () => {
     }
   });
 
-  it('exists() is true on 200', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x', { status: 200 })));
-    expect(await make().exists('kyc/p/a.png')).toBe(true);
+  it('exists() looks the object up in the bucket listing (never a CDN-cached GET)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('[{"name":"a.png"},{"name":"a.png.bak"}]', { status: 200 })
+      )
+      .mockResolvedValueOnce(new Response('[{"name":"a.png.bak"}]', { status: 200 }))
+      .mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const s = make();
+    expect(await s.exists('kyc/p/a.png')).toBe(true);
+    expect(await s.exists('kyc/p/a.png')).toBe(false); // only a similarly named object exists
+    expect(await s.exists('kyc/p/a.png')).toBe(false);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://abc.supabase.co/storage/v1/object/list/kyc-documents');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toMatchObject({ prefix: 'kyc/p', search: 'a.png' });
+  });
+
+  it('exists() reports a failed lookup instead of guessing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })));
+    await expect(make().exists('kyc/p/a.png')).rejects.toMatchObject({ storageCode: 'UPSTREAM' });
   });
 
   it('retries a 5xx once then succeeds, and turns network failures into UPSTREAM errors', async () => {

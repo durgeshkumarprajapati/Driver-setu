@@ -122,13 +122,26 @@ export class SupabasePrivateFileStorage implements PrivateFileStorage {
     throw this.upstream('delete', res);
   }
 
+  /**
+   * Looks the object up in the bucket listing (database-backed). A GET of the object itself can keep
+   * answering 200 for a short while after a delete because Supabase serves objects through a CDN,
+   * so it must not be used to decide whether a file still exists.
+   */
   async exists(key: string): Promise<boolean> {
-    const res = await this.request(this.objectUrl(key), { method: 'GET', headers: this.headers() });
-    if (res.ok) {
-      await res.body?.cancel().catch(() => undefined);
-      return true;
-    }
-    if (await this.isNotFound(res)) return false;
-    throw this.upstream('lookup', res);
+    assertValidStorageKey(key);
+    const slash = key.lastIndexOf('/');
+    const prefix = slash >= 0 ? key.slice(0, slash) : '';
+    const name = slash >= 0 ? key.slice(slash + 1) : key;
+    const res = await this.request(
+      `${this.base}/storage/v1/object/list/${encodeURIComponent(this.bucket)}`,
+      {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ prefix, search: name, limit: 100, offset: 0 }),
+      }
+    );
+    if (!res.ok) throw this.upstream('lookup', res);
+    const items = (await res.json().catch(() => [])) as Array<{ name?: string }>;
+    return Array.isArray(items) && items.some((item) => item.name === name);
   }
 }
