@@ -28,7 +28,11 @@ export class LocalPrivateFileStorage implements PrivateFileStorage {
         'STORAGE_PROVIDER=local-private is for development and tests only and cannot run in production or on Vercel (the filesystem is read-only/ephemeral). Set STORAGE_PROVIDER=supabase-private with SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
       );
     }
-    this.root = path.resolve(options.rootDir ?? path.join(process.cwd(), '.private-uploads'));
+    // Dev/test-only provider (refused on Vercel above): tell Turbopack not to trace the whole project.
+    this.root = path.resolve(
+      /*turbopackIgnore: true*/ options.rootDir ??
+        path.join(/*turbopackIgnore: true*/ process.cwd(), '.private-uploads')
+    );
   }
 
   private resolve(key: string): string {
