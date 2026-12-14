@@ -15,6 +15,9 @@ const envSchema = z.object({
   // TLS to PostgreSQL: unset = off for localhost, verified for remote hosts. Supabase: no-verify, or verify + DATABASE_SSL_CA.
   DATABASE_SSL: z.enum(['disable', 'verify', 'no-verify']).optional(),
   DATABASE_SSL_CA: z.string().min(1).optional(),
+  // Max connections each server instance opens. Default: 2 on Vercel (many short-lived instances share
+  // the database pooler's small client limit), 10 elsewhere.
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(20).optional(),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters').optional(),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   OTP_PROVIDER: z.enum(['test', 'msg91']).default('test'),
@@ -31,7 +34,9 @@ const envSchema = z.object({
   UPSTASH_REDIS_REST_URL: z.string().url().optional(),
   UPSTASH_REDIS_REST_TOKEN: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  STORAGE_PROVIDER: z.enum(['local-private', 'supabase-private', 's3-private', 'gcs-private']).default('local-private'),
+  STORAGE_PROVIDER: z
+    .enum(['local-private', 'supabase-private', 's3-private', 'gcs-private'])
+    .default('local-private'),
   STORAGE_BUCKET: z.string().min(1).default('driversetu-private-docs'),
   STORAGE_REGION: z.string().min(1).default('ap-south-1'),
   STORAGE_ENDPOINT: z.string().url().optional(),

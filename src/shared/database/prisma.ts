@@ -18,7 +18,7 @@ function createPrismaClient(): PrismaClient {
         sslMode: env.DATABASE_SSL,
         ca: env.DATABASE_SSL_CA,
       }),
-      max: 10,
+      max: env.DATABASE_POOL_MAX ?? (process.env['VERCEL'] ? 2 : 10),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
     });
